@@ -1,0 +1,26 @@
+[project]
+name = "triplog"
+version = "0.1.0"
+description = "Early local prototype: Unsplash search results to DuckDB and dbt, filtered to photos with real location data"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "dbt-duckdb>=1.12.0",
+    "duckdb>=2.0.1",
+    "httpx>=0.29.0",
+]
+
+[project.scripts]
+triplog = "triplog.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/triplog"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

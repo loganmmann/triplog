@@ -1,0 +1,67 @@
+version: 2
+
+models:
+  - name: stg_unsplash_photos
+    description: Raw photos with blank location text and unusable coordinates turned into nulls.
+    columns:
+      - name: photo_id
+        data_tests: [unique, not_null]
+
+  - name: photos_classified
+    description: >
+      Every photo with the reason it passes or fails the location filter.
+      A photo has real location data when it has usable coordinates, or when its
+      location name has a comma-separated part that is not its city, its country,
+      or an entry in the broad_place_names variable.
+    columns:
+      - name: description
+        description: The photographer's text. The filter does not read it, but it can name a place.
+      - name: alt_description
+        description: Unsplash's text for the image. The filter does not read it, but it can name a place.
+      - name: location_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - coordinates_and_place_name
+                  - coordinates_only
+                  - place_name_only
+                  - city_or_country_only
+                  - no_location
+
+  - name: photos_with_location
+    description: The photos that pass the location filter.
+    columns:
+      - name: photo_id
+        data_tests: [unique, not_null]
+      - name: location_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [coordinates_and_place_name, coordinates_only, place_name_only]
+
+unit_tests:
+  - name: location_filter_rule
+    model: photos_classified
+    given:
+      - input: ref('stg_unsplash_photos')
+        rows:
+          - {photo_id: coords_and_place, location_name: "Example Temple, Kyoto, Japan", location_city: Kyoto, location_country: Japan, has_coordinates: true}
+          - {photo_id: coords_and_city, location_name: "Kyoto, Japan", location_city: Kyoto, location_country: Japan, has_coordinates: true}
+          - {photo_id: place_only, location_name: Example Temple, has_coordinates: false}
+          - {photo_id: district, location_name: "Example Ward, Kyoto, Japan", location_city: Kyoto, location_country: Japan, has_coordinates: false}
+          - {photo_id: city_name_unstructured, location_name: "Kyōto,  JAPAN", has_coordinates: false}
+          - {photo_id: other_city, location_name: "Osaka, Japan", location_city: Osaka, location_country: Japan, has_coordinates: false}
+          - {photo_id: country_only, location_country: Japan, has_coordinates: false}
+          - {photo_id: empty, has_coordinates: false}
+    expect:
+      rows:
+        - {photo_id: coords_and_place, has_real_location: true, location_status: coordinates_and_place_name}
+        - {photo_id: coords_and_city, has_real_location: true, location_status: coordinates_only}
+        - {photo_id: place_only, has_real_location: true, location_status: place_name_only}
+        - {photo_id: district, has_real_location: true, location_status: place_name_only}
+        - {photo_id: city_name_unstructured, has_real_location: false, location_status: city_or_country_only}
+        - {photo_id: other_city, has_real_location: false, location_status: city_or_country_only}
+        - {photo_id: country_only, has_real_location: false, location_status: city_or_country_only}
+        - {photo_id: empty, has_real_location: false, location_status: no_location}

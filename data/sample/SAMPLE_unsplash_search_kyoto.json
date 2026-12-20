@@ -1,0 +1,452 @@
+{
+  "_sample_notice": "SAMPLE DATA. Every photo, person, place and URL here is fictional. This file did not come from Unsplash.",
+  "total": 11,
+  "total_pages": 1,
+  "results": [
+    {
+      "id": "SAMPLE-0001",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Fictional temple gate at dawn",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0001",
+        "full": "https://images.example.com/SAMPLE-0001?q=85",
+        "regular": "https://images.example.com/SAMPLE-0001?w=1080",
+        "small": "https://images.example.com/SAMPLE-0001?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0001?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0001",
+        "html": "https://example.com/photos/SAMPLE-0001",
+        "download": "https://example.com/photos/SAMPLE-0001/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0001",
+        "username": "sample_photographer_1",
+        "name": "Sample Photographer 1",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_1",
+          "html": "https://example.com/@sample_photographer_1"
+        }
+      },
+      "location": {
+        "name": "Example Temple Gate, Kyoto, Japan",
+        "city": "Kyoto",
+        "country": "Japan",
+        "position": {
+          "latitude": 35.01,
+          "longitude": 135.76
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0002",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Fictional street seen from above",
+      "alt_description": "SAMPLE alt text",
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0002",
+        "full": "https://images.example.com/SAMPLE-0002?q=85",
+        "regular": "https://images.example.com/SAMPLE-0002?w=1080",
+        "small": "https://images.example.com/SAMPLE-0002?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0002?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0002",
+        "html": "https://example.com/photos/SAMPLE-0002",
+        "download": "https://example.com/photos/SAMPLE-0002/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0002",
+        "username": "sample_photographer_2",
+        "name": "Sample Photographer 2",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_2",
+          "html": "https://example.com/@sample_photographer_2"
+        }
+      },
+      "location": {
+        "name": null,
+        "city": null,
+        "country": null,
+        "position": {
+          "latitude": 35.02,
+          "longitude": 135.77
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0003",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Fictional bamboo path",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0003",
+        "full": "https://images.example.com/SAMPLE-0003?q=85",
+        "regular": "https://images.example.com/SAMPLE-0003?w=1080",
+        "small": "https://images.example.com/SAMPLE-0003?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0003?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0003",
+        "html": "https://example.com/photos/SAMPLE-0003",
+        "download": "https://example.com/photos/SAMPLE-0003/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0003",
+        "username": "sample_photographer_3",
+        "name": "Sample Photographer 3",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_3",
+          "html": "https://example.com/@sample_photographer_3"
+        }
+      },
+      "location": {
+        "name": "Example Bamboo Path, Kyoto, Japan",
+        "city": "Kyoto",
+        "country": "Japan",
+        "position": {
+          "latitude": null,
+          "longitude": null
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0004",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Fictional tea house",
+      "alt_description": "SAMPLE alt text",
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0004",
+        "full": "https://images.example.com/SAMPLE-0004?q=85",
+        "regular": "https://images.example.com/SAMPLE-0004?w=1080",
+        "small": "https://images.example.com/SAMPLE-0004?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0004?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0004",
+        "html": "https://example.com/photos/SAMPLE-0004",
+        "download": "https://example.com/photos/SAMPLE-0004/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0004",
+        "username": "sample_photographer_4",
+        "name": "Sample Photographer 4",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_4",
+          "html": "https://example.com/@sample_photographer_4"
+        }
+      },
+      "location": {
+        "name": "Example Tea House",
+        "city": null,
+        "country": null,
+        "position": {
+          "latitude": 0.0,
+          "longitude": 0.0
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0005",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: City only",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0005",
+        "full": "https://images.example.com/SAMPLE-0005?q=85",
+        "regular": "https://images.example.com/SAMPLE-0005?w=1080",
+        "small": "https://images.example.com/SAMPLE-0005?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0005?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0005",
+        "html": "https://example.com/photos/SAMPLE-0005",
+        "download": "https://example.com/photos/SAMPLE-0005/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0005",
+        "username": "sample_photographer_5",
+        "name": "Sample Photographer 5",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_5",
+          "html": "https://example.com/@sample_photographer_5"
+        }
+      },
+      "location": {
+        "name": null,
+        "city": "Kyoto",
+        "country": null,
+        "position": {
+          "latitude": null,
+          "longitude": null
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0006",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: City only, repeated in the name",
+      "alt_description": "SAMPLE alt text",
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0006",
+        "full": "https://images.example.com/SAMPLE-0006?q=85",
+        "regular": "https://images.example.com/SAMPLE-0006?w=1080",
+        "small": "https://images.example.com/SAMPLE-0006?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0006?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0006",
+        "html": "https://example.com/photos/SAMPLE-0006",
+        "download": "https://example.com/photos/SAMPLE-0006/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0006",
+        "username": "sample_photographer_6",
+        "name": "Sample Photographer 6",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_6",
+          "html": "https://example.com/@sample_photographer_6"
+        }
+      },
+      "location": {
+        "name": "Kyoto",
+        "city": null,
+        "country": null,
+        "position": {
+          "latitude": null,
+          "longitude": null
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0007",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: City and country only",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0007",
+        "full": "https://images.example.com/SAMPLE-0007?q=85",
+        "regular": "https://images.example.com/SAMPLE-0007?w=1080",
+        "small": "https://images.example.com/SAMPLE-0007?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0007?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0007",
+        "html": "https://example.com/photos/SAMPLE-0007",
+        "download": "https://example.com/photos/SAMPLE-0007/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0007",
+        "username": "sample_photographer_7",
+        "name": "Sample Photographer 7",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_7",
+          "html": "https://example.com/@sample_photographer_7"
+        }
+      },
+      "location": {
+        "name": "Kyoto, Japan",
+        "city": "Kyoto",
+        "country": "Japan",
+        "position": {
+          "latitude": null,
+          "longitude": null
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0008",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: City and country only, zero coordinates",
+      "alt_description": "SAMPLE alt text",
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0008",
+        "full": "https://images.example.com/SAMPLE-0008?q=85",
+        "regular": "https://images.example.com/SAMPLE-0008?w=1080",
+        "small": "https://images.example.com/SAMPLE-0008?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0008?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0008",
+        "html": "https://example.com/photos/SAMPLE-0008",
+        "download": "https://example.com/photos/SAMPLE-0008/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0008",
+        "username": "sample_photographer_8",
+        "name": "Sample Photographer 8",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_8",
+          "html": "https://example.com/@sample_photographer_8"
+        }
+      },
+      "location": {
+        "name": "Kyoto, Japan",
+        "city": "Kyoto",
+        "country": "Japan",
+        "position": {
+          "latitude": 0.0,
+          "longitude": 0.0
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0009",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Location key absent",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0009",
+        "full": "https://images.example.com/SAMPLE-0009?q=85",
+        "regular": "https://images.example.com/SAMPLE-0009?w=1080",
+        "small": "https://images.example.com/SAMPLE-0009?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0009?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0009",
+        "html": "https://example.com/photos/SAMPLE-0009",
+        "download": "https://example.com/photos/SAMPLE-0009/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0009",
+        "username": "sample_photographer_9",
+        "name": "Sample Photographer 9",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_9",
+          "html": "https://example.com/@sample_photographer_9"
+        }
+      }
+    },
+    {
+      "id": "SAMPLE-0010",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Location is null",
+      "alt_description": "SAMPLE alt text",
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0010",
+        "full": "https://images.example.com/SAMPLE-0010?q=85",
+        "regular": "https://images.example.com/SAMPLE-0010?w=1080",
+        "small": "https://images.example.com/SAMPLE-0010?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0010?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0010",
+        "html": "https://example.com/photos/SAMPLE-0010",
+        "download": "https://example.com/photos/SAMPLE-0010/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0010",
+        "username": "sample_photographer_10",
+        "name": "Sample Photographer 10",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_10",
+          "html": "https://example.com/@sample_photographer_10"
+        }
+      },
+      "location": null
+    },
+    {
+      "id": "SAMPLE-0011",
+      "created_at": "2024-01-01T00:00:00Z",
+      "updated_at": "2024-01-02T00:00:00Z",
+      "width": 6000,
+      "height": 4000,
+      "color": "#808080",
+      "likes": 0,
+      "description": "SAMPLE: Location object with only null fields",
+      "alt_description": null,
+      "urls": {
+        "raw": "https://images.example.com/SAMPLE-0011",
+        "full": "https://images.example.com/SAMPLE-0011?q=85",
+        "regular": "https://images.example.com/SAMPLE-0011?w=1080",
+        "small": "https://images.example.com/SAMPLE-0011?w=400",
+        "thumb": "https://images.example.com/SAMPLE-0011?w=200"
+      },
+      "links": {
+        "self": "https://api.example.com/photos/SAMPLE-0011",
+        "html": "https://example.com/photos/SAMPLE-0011",
+        "download": "https://example.com/photos/SAMPLE-0011/download"
+      },
+      "user": {
+        "id": "SAMPLE-USER-0011",
+        "username": "sample_photographer_11",
+        "name": "Sample Photographer 11",
+        "location": "Fictional Town",
+        "links": {
+          "self": "https://api.example.com/users/sample_photographer_11",
+          "html": "https://example.com/@sample_photographer_11"
+        }
+      },
+      "location": {
+        "name": null,
+        "city": null,
+        "country": null,
+        "position": {
+          "latitude": null,
+          "longitude": null
+        }
+      }
+    }
+  ]
+}

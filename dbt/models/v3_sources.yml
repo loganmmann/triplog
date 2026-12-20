@@ -1,0 +1,151 @@
+version: 2
+
+# Tables and views created by migrations/0002_v3_1_schema.sql (uv run python -m triplog.migrate).
+# DuckDB 2.0.1 cannot declare foreign keys across schemas, and refuses to update a row that
+# another table's foreign key references, so the v3.1 links are plain columns. The
+# relationship tests below check them instead.
+sources:
+  - name: core
+    schema: core
+    tables:
+      - name: cities
+        columns:
+          - name: city_id
+            data_tests: [unique, not_null]
+      - name: districts
+        columns:
+          - name: district_id
+            data_tests: [unique, not_null]
+          - name: city_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+      - name: locations
+        columns:
+          - name: location_id
+            data_tests: [unique, not_null]
+          - name: city_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+          - name: district_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'districts')
+                  field: district_id
+          - name: spot_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'spots')
+                  field: spot_id
+          - name: geocode_id
+            data_tests:
+              - relationships:
+                  to: source('ops', 'geocode_cache')
+                  field: geocode_id
+      - name: spots
+        columns:
+          - name: spot_id
+            data_tests: [unique, not_null]
+          - name: city_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+          - name: anchor_location_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'locations')
+                  field: location_id
+      - name: photos
+        columns:
+          - name: photo_id
+            data_tests: [unique, not_null]
+          - name: location_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'locations')
+                  field: location_id
+          - name: assigned_city_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+          - name: detail_response_id
+            data_tests:
+              - relationships:
+                  to: source('raw', 'api_responses')
+                  field: response_id
+      - name: photo_discoveries
+        columns:
+          - name: photo_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'photos')
+                  field: photo_id
+          - name: city_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+      - name: photo_grades
+        columns:
+          - name: photo_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'photos')
+                  field: photo_id
+      - name: map_photos
+      - name: hidden_photos
+      - name: photo_render_status
+  - name: ops
+    schema: ops
+    tables:
+      - name: city_pull_state
+        columns:
+          - name: city_id
+            data_tests:
+              - unique
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id
+      - name: pull_runs
+      - name: api_requests
+        columns:
+          - name: run_id
+            data_tests:
+              - relationships:
+                  to: source('ops', 'pull_runs')
+                  field: run_id
+          - name: response_id
+            data_tests:
+              - relationships:
+                  to: source('raw', 'api_responses')
+                  field: response_id
+      - name: geocode_cache
+      - name: city_progress
+  - name: raw_responses
+    schema: raw
+    tables:
+      - name: api_responses
+        columns:
+          - name: response_id
+            data_tests: [unique, not_null]
+          - name: run_id
+            data_tests:
+              - relationships:
+                  to: source('ops', 'pull_runs')
+                  field: run_id
+          - name: city_id
+            data_tests:
+              - relationships:
+                  to: source('core', 'cities')
+                  field: city_id

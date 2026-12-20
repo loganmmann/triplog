@@ -1,0 +1,25 @@
+name: triplog
+version: "1.0.0"
+profile: triplog
+model-paths: ["models"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  triplog:
+    +materialized: view
+
+vars:
+  # Place names too broad to count as a specific place. The search query is "Kyoto",
+  # so these catch names such as "Kyoto, Japan" when Unsplash leaves city and country empty.
+  broad_place_names:
+    - kyoto
+    - kyoto city
+    - kyoto-shi
+    - kyoto prefecture
+    - japan
+    - 京都
+    - 京都市
+    - 京都府
+    - 日本

@@ -1,0 +1,12 @@
+triplog:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Relative to the folder where you run dbt, which must be the repository root.
+      path: data/triplog.duckdb
+      threads: 1
+      settings:
+        geometry_always_xy: true
+      extensions:
+        - spatial
