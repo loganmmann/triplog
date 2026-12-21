@@ -118,7 +118,7 @@ def test_unsplash_links_carry_the_referral_parameters():
     assert "utm_source=triplog" in record["photoUrl"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
 def test_filter_rule_in_the_page():
     script = f"""
 import assert from "node:assert/strict";
