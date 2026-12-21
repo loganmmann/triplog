@@ -59,7 +59,7 @@ const isShaded = (city, zoom) => zoom < shadeStops(city).at(-1)[0];
 const hovered = ["boolean", ["feature-state", "hover"], false];
 const byZoom = stops => ["interpolate", ["linear"], ["zoom"], ...stops.flat()];
 const fillOpacity = city => byZoom(shadeStops(city));
-const lineOpacity = city => byZoom(shadeStops(city).map(([zoom, opacity]) => [zoom, opacity / FILL_OPACITY]));
+const lineOpacity = city => city === st.selected ? 1 : byZoom(shadeStops(city).map(([zoom, opacity]) => [zoom, opacity / FILL_OPACITY]));
 const shadeLayer = city => `shade-${city.id}`;
 const outlineLayer = city => `outline-${city.id}`;
 const setState = (city, state) => map.setFeatureState({source: "cities", id: city.id}, state);
@@ -112,12 +112,16 @@ function addCityLayers(boundaries) {
   }
 }
 
-function refit() {
-  fitCameras();
+function paintCities() {
   for (const c of st.cities) {
     map.setPaintProperty(shadeLayer(c), "fill-opacity", fillOpacity(c));
     map.setPaintProperty(outlineLayer(c), "line-opacity", lineOpacity(c));
   }
+}
+
+function refit() {
+  fitCameras();
+  paintCities();
   placeOverlays();
 }
 
@@ -187,6 +191,7 @@ function placePreview(city) {
 function select(city) {
   hover(null);
   st.selected = city;
+  paintCities();
   $("shName").textContent = city.name;
   $("shJa").textContent = city.nameJa;
   fillPhotos(city);
@@ -200,6 +205,7 @@ function back() {
   if (!st.selected) return;
   hover(null);
   st.selected = null;
+  paintCities();
   showPin(null);
   const focusInSheet = sheet.contains(document.activeElement);
   sheet.classList.remove("open");
