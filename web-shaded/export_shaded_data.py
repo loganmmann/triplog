@@ -1,11 +1,4 @@
-"""Export the city boundaries and map photos from a TripLog DuckDB file to the JSON the shaded city map loads.
-
-The database is opened read-only. Run from the repository root:
-
-    uv run python web-shaded/export_shaded_data.py --db data/triplog.duckdb
-
-The export carries no time-of-day or subject fields. They arrive with the tag tables.
-"""
+"""Export the city boundaries and map photos from a TripLog DuckDB file to the JSON the shaded city map loads."""
 
 import argparse
 import json
@@ -38,11 +31,6 @@ def round_ring(ring):
 
 
 def mainland_polygons(multipolygon, centre_lng, centre_lat):
-    """The polygons whose bounding box centre lies near the city centre.
-
-    Tokyo's boundary also holds the Izu and Ogasawara islands, up to 15 degrees away. They are
-    left out of the drawing so the three mainland cities fill the overview.
-    """
     kept = []
     polygons = multipolygon["coordinates"] if multipolygon["type"] == "MultiPolygon" else [multipolygon["coordinates"]]
     for polygon in polygons:
@@ -55,7 +43,6 @@ def mainland_polygons(multipolygon, centre_lng, centre_lat):
 
 
 def pin_position(photo, city):
-    """Exact photos sit on their spot anchor. Approximate photos sit on the city centre."""
     if photo["is_approximate"]:
         return city["center_longitude"], city["center_latitude"]
     if photo["spot_anchor_latitude"] is not None:

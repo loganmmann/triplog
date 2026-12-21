@@ -14,13 +14,12 @@ const TIMES = [["all", "All day", "t-all"], ["day", "Daylight", "t-day"], ["gold
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
 
 const stage = $("stage"), map = $("map"), pin = $("pin"), sheet = $("sheet");
-const st = {cities: [], byId: {}, selected: null, hot: null, time: "all", subjects: new Set(), view: null, tween: null};
+const st = {cities: [], selected: null, hot: null, time: "all", subjects: new Set(), view: null, tween: null};
 let W = 0, H = 0;
 
-/* Equirectangular projection scaled by cos(latitude), in world units of 2000 per degree of latitude. */
-const K = 2000, COS = Math.cos(35 * Math.PI / 180);
+const UNITS_PER_DEGREE = 2000, LNG_SCALE = Math.cos(35 * Math.PI / 180);
 let lng0 = 0, lat1 = 0;
-const project = (lng, lat) => [(lng - lng0) * COS * K, (lat1 - lat) * K];
+const project = (lng, lat) => [(lng - lng0) * LNG_SCALE * UNITS_PER_DEGREE, (lat1 - lat) * UNITS_PER_DEGREE];
 
 function bboxOf(rings) {
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
@@ -29,7 +28,6 @@ function bboxOf(rings) {
 }
 const union = boxes => [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
 
-/* ---------- view: a centre in world units and a scale in pixels per unit ---------- */
 function viewFor(box, inset) {
   const freeW = W - inset.l - inset.r, freeH = H - inset.t - inset.b;
   const s = Math.min(freeW / (box[2] - box[0]), freeH / (box[3] - box[1]));
@@ -72,7 +70,6 @@ function fly(to, ms = 700) {
   st.tween = requestAnimationFrame(tick);
 }
 
-/* ---------- cities ---------- */
 function ringsToPath(rings) {
   return rings.map(r => "M" + r.map(p => project(p[0], p[1]).map(n => n.toFixed(1)).join(" ")).join("L") + "Z").join("");
 }
@@ -87,7 +84,7 @@ function buildCity(c) {
   g.setAttribute("tabindex", "0");
   g.setAttribute("role", "button");
   g.setAttribute("aria-label", `${c.name}, ${c.photos.length} photos. Open collection.`);
-  const d = ringsToPath(c.boundary.flatMap(polygon => polygon));
+  const d = ringsToPath(c.boundary.flat());
   for (const cls of ["shade", "hatch"]) {
     const p = document.createElementNS(SVG_NS, "path");
     p.setAttribute("class", cls);
@@ -110,7 +107,6 @@ function buildCity(c) {
   $("labels").append(c.label);
 }
 
-/* ---------- hover preview ---------- */
 function hover(city) {
   st.hot = city;
   if (st.selected) return;
@@ -140,7 +136,6 @@ function placePreview(city) {
   pv.style.top = clamp(y - h / 2, 12, H - h - 12) + "px";
 }
 
-/* ---------- selection and the bottom sheet ---------- */
 function select(city) {
   hover(null);
   st.selected = city;
@@ -173,7 +168,7 @@ function back() {
   from.g.focus({preventScroll: true});
 }
 
-const safeUrl = u => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
+const safeUrl = u => (u && /^https:\/\//.test(u) ? u : null);
 function link(text, href) {
   const url = safeUrl(href);
   if (!url) return document.createTextNode(text);
@@ -224,7 +219,6 @@ function fillPhotos(city) {
   box.parentElement.scrollTop = 0;
 }
 
-/* ---------- the hovered photo's pin ---------- */
 let pinned = null;
 function showPin(photo) {
   pinned = photo;
@@ -239,10 +233,9 @@ function placePin() {
   pin.style.transform = `translate(${x}px,${y}px)`;
 }
 
-/* ---------- filters: present, not connected to photo tags yet ---------- */
 function buildFilters(root, key) {
   const time = el("fieldset", "time");
-  time.append(Object.assign(el("legend", "sr"), {textContent: "Time of day"}));
+  time.append(el("legend", "sr", "Time of day"));
   for (const [v, label, icon] of TIMES) {
     const l = el("label");
     const input = el("input");
@@ -282,7 +275,6 @@ function toggleSubject(v) {
   for (const b of document.querySelectorAll(`.cat[data-k="${v}"]`)) b.setAttribute("aria-pressed", String(st.subjects.has(v)));
 }
 
-/* ---------- start ---------- */
 function size() {
   W = stage.clientWidth;
   H = stage.clientHeight;
@@ -294,12 +286,11 @@ async function start() {
   const all = st.cities.flatMap(c => c.boundary.flatMap(p => p[0]));
   lng0 = Math.min(...all.map(p => p[0]));
   lat1 = Math.max(...all.map(p => p[1]));
-  for (const c of st.cities) { buildCity(c); st.byId[c.id] = c; }
+  for (const c of st.cities) buildCity(c);
   st.overviewBox = union(st.cities.map(c => c.box));
   buildFilters($("topFilters"), "top");
-  const note = el("p", "note", "Time and subject filters are not connected to photo tags yet.");
   buildFilters($("sheetFilters"), "sheet");
-  $("sheetFilters").append(note);
+  $("sheetFilters").append(el("p", "note", "Time and subject filters are not connected to photo tags yet."));
   size();
   st.view = overviewView();
   render();
