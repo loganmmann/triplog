@@ -283,7 +283,8 @@ function setTime(v) {
   refresh();
 }
 function toggleSubject(v) {
-  st.subjects.has(v) ? st.subjects.delete(v) : st.subjects.add(v);
+  if (st.subjects.has(v)) st.subjects.delete(v);
+  else st.subjects.add(v);
   for (const b of document.querySelectorAll(`.cat[data-k="${v}"]`)) b.setAttribute("aria-pressed", String(st.subjects.has(v)));
   refresh();
 }
