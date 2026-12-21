@@ -141,3 +141,14 @@ def test_missing_only_loads_new_cities_and_leaves_stored_boundaries_alone(bounde
             "select city_id, osm_id, boundary is not null, center_latitude is not null from core.cities where pull_order > 3 order by pull_order"
         ).fetchall()
     assert loaded == [(city, CITY_OSM_IDS[city][1], True, True) for city, _ in NEW_CITIES]
+
+
+def test_districts_flag_loads_wards_for_the_first_three_cities_only(bounded_db, tmp_path):
+    from triplog.boundaries import DISTRICTS, load_boundaries
+
+    assert set(DISTRICTS) == {"kyoto", "osaka", "tokyo"}
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    report = load_boundaries(bounded_db, districts=True, from_dir=saved, missing_only=True)
+    assert report["districts"] == {city: 0 for city, _ in NEW_CITIES}
+    assert not any(key.startswith("district:") for key in report["missing"])

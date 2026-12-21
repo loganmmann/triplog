@@ -69,23 +69,7 @@ CITY_JA.update({
     "kobe": "神戸市", "kanazawa": "金沢市", "sendai": "仙台市", "sapporo": "札幌市", "fukuoka": "福岡市",
     "nara": "奈良市",
 })
-# Wards of the designated cities. Nagasaki, Naha, Kanazawa and Nara have no wards.
-DISTRICTS.update({
-    "nagoya": [
-        "千種区", "東区", "北区", "西区", "中村区", "中区", "昭和区", "瑞穂区", "熱田区", "中川区", "港区", "南区",
-        "守山区", "緑区", "名東区", "天白区",
-    ],
-    "hiroshima": ["中区", "東区", "南区", "西区", "安佐南区", "安佐北区", "安芸区", "佐伯区"],
-    "yokohama": [
-        "鶴見区", "神奈川区", "西区", "中区", "南区", "港南区", "保土ケ谷区", "旭区", "磯子区", "金沢区", "港北区",
-        "緑区", "青葉区", "都筑区", "戸塚区", "栄区", "泉区", "瀬谷区",
-    ],
-    "kobe": ["東灘区", "灘区", "中央区", "兵庫区", "北区", "長田区", "須磨区", "垂水区", "西区"],
-    "sendai": ["青葉区", "宮城野区", "若林区", "太白区", "泉区"],
-    "sapporo": ["中央区", "北区", "東区", "白石区", "豊平区", "南区", "西区", "厚別区", "手稲区", "清田区"],
-    "fukuoka": ["東区", "博多区", "中央区", "南区", "西区", "城南区", "早良区"],
-    "nagasaki": [], "naha": [], "kanazawa": [], "nara": [],
-})
+
 
 def normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
@@ -262,7 +246,7 @@ def load_boundaries(database=DEFAULT_DATABASE, districts: bool = False, from_dir
                 if not districts:
                     continue
                 loaded = 0
-                for name_ja in DISTRICTS[city_id]:
+                for name_ja in DISTRICTS.get(city_id, []):
                     dkey = f"district:{city_id}:{name_ja}"
                     params = {"q": f"{name_ja}, {CITY_JA[city_id]}", "countrycodes": "jp"}
                     dresults = fetch(connection, nominatim, "district_boundary", dkey, params, city_id, offline)

@@ -2,8 +2,8 @@
 -- Fukuoka and Nara. Inserts new rows only; Kyoto, Osaka and Tokyo and their pull state are not touched.
 -- Numbered 0004 because 0003 is the photo tags migration.
 --
--- The new cities start paused, so the hourly pull does not search them until they are unpaused.
--- pull_order 4 to 14 follows the order of the approved list and is a proposal.
+-- The new cities start paused. The hourly pull skips paused cities.
+-- pull_order 4 to 14 is the decided order of the approved list. The numbers only set the order.
 -- Target 100, cap 10 per spot and 50 m spot radius come from the column defaults, as for the first three cities.
 -- Boundaries, centres and OSM ids stay empty until the boundary loader runs.
 

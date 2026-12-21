@@ -31,7 +31,7 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 
 ## Later migrations
 
-- `0004_add_eleven_cities.sql` inserts the 11 cities named above, with pull order 4 to 14 and the same limits as the first three. Their pull state starts as `paused`. It only inserts rows and does not change Kyoto, Osaka or Tokyo. It is numbered 0004 because 0003 is the photo tags migration. The runner skips migration ids already recorded, so it also works on a database where 0003 is recorded.
+- `0004_add_eleven_cities.sql` inserts the 11 cities named above, with pull order 4 to 14, the decided order, and the same limits as the first three. Their pull state starts as `paused` and stays paused until Logan's scheduled script starts their pulls. It only inserts rows and does not change Kyoto, Osaka or Tokyo. It is numbered 0004 because 0003 is the photo tags migration. The runner skips migration ids already recorded, so it also works on a database where 0003 is recorded.
 - The new cities have no boundary or centre until `boundaries --missing-only` runs.
 
 ## Rules used by the pull and the backfill
@@ -55,7 +55,7 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 - The city-centre point is the Nominatim centre of each city (default for an open question).
 - A city whose search runs out of pages is marked `exhausted`, and the pull moves on to the next city.
 - Photos with a specific place name but no coordinates wait as `pending` until Nominatim is used. The backfill does not call Nominatim.
-- `boundaries` loads 14 city boundaries, and with `--districts` 131 ward boundaries (Kyoto 11, Osaka 24, Tokyo 23, Nagoya 16, Hiroshima 8, Yokohama 18, Kobe 9, Sendai 5, Sapporo 10, Fukuoka 7). Nagasaki, Naha, Kanazawa and Nara have no wards.
+- `boundaries` loads 14 city boundaries, and with `--districts` the 58 ward boundaries of Kyoto (11), Osaka (24) and Tokyo (23). The 11 cities added later get city boundaries only, even with `--districts`.
 
 ## Open questions, with the defaults used
 
