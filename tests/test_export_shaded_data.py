@@ -7,7 +7,9 @@ from pathlib import Path
 import duckdb
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "web-shaded" / "export_shaded_data.py"
+WEB = Path(__file__).resolve().parents[1] / "web-shaded"
+SCRIPT = WEB / "export_shaded_data.py"
+FILTER_MODULE = WEB / "js" / "filter.js"
 spec = importlib.util.spec_from_file_location("export_shaded_data", SCRIPT)
 export_shaded_data = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(export_shaded_data)
@@ -114,9 +116,6 @@ def test_unsplash_links_carry_the_referral_parameters():
     record = data["cities"][0]["photos"][0]
     assert "utm_source=triplog" in record["photographerUrl"]
     assert "utm_source=triplog" in record["photoUrl"]
-
-
-FILTER_MODULE = Path(__file__).resolve().parents[1] / "web-shaded" / "js" / "filter.js"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
