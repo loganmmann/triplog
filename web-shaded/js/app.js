@@ -193,7 +193,6 @@ function select(city) {
   st.selected = city;
   paintCities();
   $("shName").textContent = city.name;
-  $("shJa").textContent = city.nameJa;
   fillPhotos(city);
   sheet.inert = false;
   sheet.classList.add("open");
