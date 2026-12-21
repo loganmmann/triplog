@@ -59,4 +59,4 @@ The sheet header shows the English city name and the photo count, for example "T
 
 ## Waiting on Logan
 
-- Pick the click-in option: 0.5, 0.75, or 1.0. The code uses 0.75 until he picks.
+- Pick the click-in option: 0.5, 0.75, or 1.0. The code uses 0.75 until Logan picks.
