@@ -83,5 +83,5 @@ This removes only the scheduled task. It does not delete the database, the saved
 ## Things to know
 
 - The task runs only while the PC is on. A missed hour is picked up once when the PC is available again.
-- The pull stops by itself once Kyoto, Osaka and Tokyo each have 100 rendered photos.
+- The pull stops by itself once every city that is not paused has 100 rendered photos. Cities added later start paused.
 - The scripts were written on Linux and could not be run or syntax-checked with PowerShell there. Check them on the first run on your PC.
