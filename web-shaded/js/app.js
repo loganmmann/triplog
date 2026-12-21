@@ -211,6 +211,7 @@ function back() {
   paintCities();
   showPin(null);
   const focusInSheet = sheet.contains(document.activeElement);
+  endDrag();
   sheet.classList.remove("open");
   expandSheet(false);
   sheet.inert = true;
