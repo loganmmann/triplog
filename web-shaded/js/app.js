@@ -197,6 +197,7 @@ function select(city) {
   paintCities();
   $("shName").textContent = city.name;
   fillPhotos(city);
+  clearDragHeight();
   expandSheet(false);
   sheet.inert = false;
   sheet.classList.add("open");
@@ -242,8 +243,8 @@ grip.addEventListener("pointermove", e => {
 function endDrag() {
   drag = null;
   stage.classList.remove("dragging");
-  stage.style.removeProperty("--sheet-h");
 }
+const clearDragHeight = () => stage.style.removeProperty("--sheet-h");
 grip.addEventListener("pointerup", () => {
   if (!drag) return;
   const {moved} = drag, height = sheet.offsetHeight;
@@ -251,11 +252,19 @@ grip.addEventListener("pointerup", () => {
   if (!moved) return toggleSheet();
   const stops = [["closed", 0], ["rest", restSheetHeight()], ["full", fullSheetHeight()]];
   const [nearest] = stops.reduce((a, b) => Math.abs(b[1] - height) < Math.abs(a[1] - height) ? b : a);
-  if (nearest === "closed") back();
-  else expandSheet(nearest === "full");
+  if (nearest === "closed") return back();
+  clearDragHeight();
+  expandSheet(nearest === "full");
 });
-grip.addEventListener("pointercancel", endDrag);
+grip.addEventListener("pointercancel", () => {
+  if (!drag) return;
+  endDrag();
+  clearDragHeight();
+});
 addEventListener("dragstart", e => { if (drag) e.preventDefault(); });
+sheet.addEventListener("transitionend", e => {
+  if (e.target === sheet && e.propertyName === "transform" && !sheet.classList.contains("open")) clearDragHeight();
+});
 grip.addEventListener("click", e => { if (e.detail === 0) toggleSheet(); });
 grip.addEventListener("keydown", e => {
   if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
