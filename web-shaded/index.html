@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Log | Shaded city map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Brygada+1918:ital,wght@0,400..700;1,400..700&family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/maplibre-gl-5.24.2/maplibre-gl.css">
+<link rel="stylesheet" href="shaded.css">
+<script defer src="vendor/maplibre-gl-5.24.2/maplibre-gl.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="t-all" viewBox="0 0 18 18"><circle cx="9" cy="9" r="6"/><path d="M9 3v12"/></symbol>
+<symbol id="t-day" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3.2"/><path d="M9 1.8v1.7M9 14.5v1.7M1.8 9h1.7M14.5 9h1.7M3.9 3.9l1.2 1.2M12.9 12.9l1.2 1.2M14.1 3.9l-1.2 1.2M5.1 12.9l-1.2 1.2"/></symbol>
+<symbol id="t-golden" viewBox="0 0 18 18"><path d="M1.8 13h14.4M5 13a4 4 0 0 1 8 0M9 4.5v1.8M3.3 7.6l1.3 1.2M14.7 7.6l-1.3 1.2"/></symbol>
+<symbol id="t-night" viewBox="0 0 18 18"><path d="M14.5 10.8A6 6 0 0 1 7.2 3.5a6 6 0 1 0 7.3 7.3Z"/></symbol>
+<symbol id="search" viewBox="0 0 18 18"><circle cx="8" cy="8" r="5"/><path d="m12 12 3.5 3.5"/></symbol>
+<symbol id="check" viewBox="0 0 18 18"><path d="m4 9.5 3.2 3.2L14 5.8"/></symbol>
+<symbol id="x" viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></symbol>
+<symbol id="left" viewBox="0 0 18 18"><path d="m11.5 4-5 5 5 5"/></symbol>
+<symbol id="alert" viewBox="0 0 18 18"><path d="M9 2.5 16.5 15h-15Z"/><path d="M9 7.5v3.2M9 12.6v.01"/></symbol>
+<symbol id="insta" viewBox="0 0 18 18"><rect x="2.2" y="2.2" width="13.6" height="13.6" rx="3.6"/><circle cx="9" cy="9" r="3.2"/><path d="M12.9 5.1h.01"/></symbol>
+<symbol id="mail" viewBox="0 0 18 18"><rect x="2" y="3.8" width="14" height="10.4" rx="1"/><path d="m2.5 4.8 6.5 5 6.5-5"/></symbol>
+</defs></svg>
+
+<header class="site">
+  <a class="name" href="#">LOGAN MANN</a>
+  <a class="rank here" href="#" aria-current="page">Trip Log</a>
+  <nav aria-label="Site">
+    <h2 class="rank">My Work</h2>
+    <ul><li><a href="#">Indonesia</a></li><li><a href="#">Hawaii</a></li><li><a href="#">Death Valley</a></li><li><a href="#">2024 Solar Eclipse</a></li><li><a href="#">San Diego</a></li><li><a href="#">NYC</a></li><li><a href="#">Paris</a></li><li><a href="#">Arizona</a></li></ul>
+    <ul class="more"><li><a href="#">About</a></li><li><a href="#">Contact</a></li></ul>
+    <div class="soc"><a href="#" aria-label="Instagram"><svg class="i"><use href="#insta"/></svg></a><a href="#" aria-label="Email"><svg class="i"><use href="#mail"/></svg></a></div>
+  </nav>
+</header>
+
+<main class="stage" id="stage">
+  <div id="map"></div>
+  <div id="labels"></div>
+  <div id="pinLayer"><div class="pin" id="pin" hidden><svg viewBox="0 0 28 38" aria-hidden="true"><path class="halo" d="M14 36.5C14 36.5 3 23.6 3 14.2a11 11 0 0 1 22 0C25 23.6 14 36.5 14 36.5Z"/><path class="body" d="M14 36.5C14 36.5 3 23.6 3 14.2a11 11 0 0 1 22 0C25 23.6 14 36.5 14 36.5Z"/><circle class="eye" cx="14" cy="14" r="4.6"/></svg></div></div>
+
+  <aside class="preview" id="preview" aria-hidden="true"><div class="ph"><b id="pvName"></b><span class="num" id="pvCount"></span></div><div class="grid" id="pvGrid"></div></aside>
+
+  <div class="title" id="title">
+    <div class="place">
+      <h1 id="place" tabindex="-1">Japan</h1>
+      <div class="pick">
+        <label class="sr" for="cityIn">Change city</label>
+        <div class="field"><svg class="i"><use href="#search"/></svg><input id="cityIn" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cityList" placeholder="Change city" autocomplete="off" spellcheck="false"></div>
+        <ul id="cityList" role="listbox" aria-label="Cities" hidden></ul>
+      </div>
+    </div>
+    <p class="warn" id="warn" role="status" hidden><svg class="i"><use href="#alert"/></svg><span><b>Approximate location.</b> The real location of this photo is unknown. The pin marks the city centre.</span></p>
+  </div>
+
+  <section class="sheet" id="sheet" aria-labelledby="shName" inert>
+    <div class="shead">
+      <button class="btn" id="shBack"><svg class="i"><use href="#left"/></svg>All cities</button>
+      <div class="txt"><h2 id="shName" tabindex="-1"></h2><span class="ja" id="shJa" lang="ja"></span><span class="c num" id="shCount"></span></div>
+      <button class="btn sq" id="shX" aria-label="Close and return to the overview"><svg class="i"><use href="#x"/></svg></button>
+    </div>
+    <div class="sfilters" id="sheetFilters"></div>
+    <div class="body"><div class="photos" id="photos"></div></div>
+  </section>
+</main>
+</body>
+</html>
