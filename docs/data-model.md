@@ -1,6 +1,6 @@
 # TripLog data model v3.1 and hourly pull
 
-Built on branch `data/v3.1-hourly-pull` from the approved design in schema v3.1. These notes are kept here, not in `PROJECT_NOTES.md`, because that file already had uncommitted edits before this work started.
+This document describes the schema v3.1 tables and the hourly pull.
 
 ## Commands
 
@@ -27,7 +27,7 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 - `core.photo_grades` and `ops.render_settings` are for later grading.
 - `raw.api_responses` keeps every response, append-only.
 - `ops.city_pull_state`, `ops.pull_runs`, `ops.api_requests`, `ops.geocode_cache` and `ops.schema_migrations` hold the scheduler state.
-- Views: `core.photo_render_status`, `core.map_photos`, `core.hidden_photos`, `core.photo_display`, `ops.city_progress`.
+- Views: `core.photo_active_grade`, `core.photo_current_grade`, `core.photo_render_status`, `core.photo_target_status`, `core.map_photos`, `core.hidden_photos`, `core.photo_display`, `ops.unsplash_requests_last_hour`, `ops.city_progress`, `ops.city_provenance`.
 
 ## Rules used by the pull and the backfill
 
@@ -49,7 +49,7 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 - The city-centre point is the Nominatim centre of each city (default for an open question).
 - A city whose search runs out of pages is marked `exhausted`, and the pull moves on to the next city.
 - Photos with a specific place name but no coordinates wait as `pending` until Nominatim is used. The backfill does not call Nominatim.
-- Boundaries: 3 city and 58 ward boundaries were loaded from Nominatim.
+- `boundaries` loads 3 city boundaries, and with `--districts` 58 ward boundaries (Kyoto 11, Osaka 24, Tokyo 23).
 
 ## Open questions, with the defaults used
 

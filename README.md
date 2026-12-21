@@ -1,89 +1,100 @@
 # TripLog
 
-TripLog pulls one page of Unsplash search results for "Kyoto", and the details of each photo, into a local DuckDB database. dbt then keeps only the photos with real location data.
+TripLog collects Unsplash photos of Kyoto, Osaka, and Tokyo into a local DuckDB database. An hourly pull does the collecting. dbt models the data, and the database uses schema v3.1.
+
+- The pull works through the cities in order: Kyoto, then Osaka, then Tokyo.
+- Each city needs 100 rendered photos, with at most 10 photos per spot. A spot is a cluster of locations within 50 m.
+- The pull stops once all three cities have 100 rendered photos.
+- The map that will show the photos is not built yet.
+
+These files have more detail:
+
+- [docs/decisions.md](docs/decisions.md) records the design decisions.
+- [docs/data-model.md](docs/data-model.md) describes the schema, the pull commands, and the pull rules.
+- [scheduler/README.md](scheduler/README.md) explains how to run the hourly pull with Windows Task Scheduler.
+
+## Set up
 
 Run every command from the repository root in PowerShell. You need [uv](https://docs.astral.sh/uv/getting-started/installation/), which downloads Python 3.12 if it is missing.
 
+A fresh clone has no database. These commands build it:
+
 ```powershell
 uv sync
+uv run python -m triplog.migrate
+uv run python -m triplog.boundaries --districts
+uv run python -m triplog.backfill
 ```
 
-## Run offline with the sample data
+- `migrate` creates the database with schema v3.1.
+- `boundaries` downloads the city outlines from OpenStreetMap through Nominatim. With `--districts`, it also downloads the ward outlines. Nominatim is free and needs no key.
+- `backfill` imports saved search and detail files from `data/raw`, if there are any. It makes no request.
 
-The sample search and the sample details are fictional. These commands make no API call.
+## Run the hourly pull
+
+To see what the next run would do, start with a dry run. A dry run makes no request and writes nothing.
 
 ```powershell
-uv run triplog load --from-file data/sample/SAMPLE_unsplash_search_kyoto.json --details-dir data/sample/photos
-uv run dbt run --project-dir dbt --profiles-dir dbt
-uv run triplog report
+uv run python -m triplog.hourly --dry-run
 ```
 
-The report shows 11 photos pulled, 6 passed, and 5 dropped. `--details-dir` reads the sample details from their own folder, so they never mix with real ones in `data/raw/photos`.
-
-## Run with real Unsplash data
-
-1. Check that your key is set. This command prints `True` or `False`, not the key.
-
-	```powershell
-	Test-Path Env:UNSPLASH_ACCESS_KEY
-	```
-
-2. If the result is `False`, set the key for this PowerShell window. The prompt keeps the key out of your command history.
-
-	```powershell
-	$env:UNSPLASH_ACCESS_KEY = Read-Host "Unsplash access key"
-	```
-
-3. Run the pipeline.
-
-	```powershell
-	uv run triplog fetch
-	uv run triplog load
-	uv run dbt run --project-dir dbt --profiles-dir dbt
-	uv run triplog report
-	```
-
-`fetch` requests only what is not saved yet:
-
-| Request | Saved in | When `fetch` sends it |
-| --- | --- | --- |
-| One search for 20 photos | `data/raw/unsplash_search_kyoto.json` | The file does not exist, or you pass `--fresh` |
-| One detail lookup per photo | `data/raw/photos/<id>.json` | The file does not exist |
-
-If you already have a saved search, `fetch` sends only the detail lookups. If everything is saved, it sends nothing and does not need the key.
-
-To search again, run this command. It also looks up the photos that are new in the results.
+A real run needs your Unsplash key in the environment. The first command prints `True` or `False`, not the key. If it prints `False`, the second command sets the key for this PowerShell window and keeps it out of your command history.
 
 ```powershell
-uv run triplog fetch --fresh
+Test-Path Env:UNSPLASH_ACCESS_KEY
+$env:UNSPLASH_ACCESS_KEY = Read-Host "Unsplash access key"
 ```
 
-### If fetch stops early
-
-`fetch` sends requests back to back, up to 50 in any 60 minutes. A first run needs 21. It stops with exit code 1, and never retries, in these cases:
-
-- You made 50 requests in the past hour. The message says how many seconds to wait.
-- Unsplash says that no requests are left this hour.
-- Unsplash answers with an error, such as HTTP 403 or 429. Wait an hour after either of those two.
-- `data/request_log.json` is damaged. Delete it once an hour has passed since your last request.
-
-The message says how many lookups are left. The responses that arrived are already saved. To get the rest, run `uv run triplog fetch` again without `--fresh`.
-
-## Read the photo descriptions
-
-Some descriptions name a place that the location fields miss. After `dbt run`, this command shows them in full:
+Then run one pull:
 
 ```powershell
-uv run dbt show --project-dir dbt --profiles-dir dbt --limit 20 --output json --inline "select photo_id, location_status, description, alt_description from {{ ref('photos_classified') }}"
+uv run python -m triplog.hourly
+```
+
+The pull accepts these options:
+
+- `--max-requests N` lowers the limit of 45 Unsplash requests in any rolling hour.
+- `--no-nominatim` skips the Nominatim lookup of place names.
+- `--scheduled` records the run as started by the scheduler.
+
+To run the pull every hour, follow [scheduler/README.md](scheduler/README.md).
+
+## Check progress
+
+Run dbt from the repository root, because the database path in `dbt/profiles.yml` is relative. This query shows each city's state and how many rendered photos it has:
+
+```powershell
+uv run dbt show --project-dir dbt --profiles-dir dbt --output json --inline "select city_id, state, rendered_photos, counted_photos_needed from {{ ref('city_progress') }} order by pull_order"
 ```
 
 ## Run the tests
 
-Load a file and run dbt before you run the dbt tests.
-
 ```powershell
 uv run pytest
+uv run dbt run --project-dir dbt --profiles-dir dbt
 uv run dbt test --project-dir dbt --profiles-dir dbt
 ```
 
-[PROJECT_NOTES.md](PROJECT_NOTES.md) defines the location filter and records the design decisions.
+Three of the seven dbt models (`stg_unsplash_photos`, `photos_with_location`, and `photos_classified`) belong to the earlier Kyoto pipeline. They read `raw.unsplash_photos`, which exists only after `triplog load` has run. On a database where `triplog load` has never run, those three models fail and the other four build. This command loads the sample data without any API call. The sample photos are fictional and never count toward a city's 100.
+
+```powershell
+uv run triplog load --from-file data/sample/SAMPLE_unsplash_search_kyoto.json --details-dir data/sample/photos
+```
+
+After the sample load, all seven models build and all 57 dbt tests pass.
+
+## The earlier Kyoto pipeline
+
+Before the hourly pull, TripLog fetched one search of 20 Kyoto photos and loaded it into `raw.unsplash_photos`. These commands still work:
+
+```powershell
+uv run triplog fetch
+uv run triplog load
+uv run triplog report
+```
+
+`fetch` needs `UNSPLASH_ACCESS_KEY` and saves its answers under `data/raw`. `load` replaces `raw.unsplash_photos`, which the v3.1 tables do not use. After `dbt run`, this query shows the photo descriptions in full:
+
+```powershell
+uv run dbt show --project-dir dbt --profiles-dir dbt --limit 20 --output json --inline "select photo_id, location_status, description, alt_description from {{ ref('photos_classified') }}"
+```

@@ -1,0 +1,34 @@
+# TripLog decisions
+
+Lasting decisions for TripLog, with the reason for each. Add a new entry when a decision changes, and mark the old one as superseded instead of rewriting it.
+
+## Data
+
+1. **Photos come from Unsplash.** Unsplash is free and has a public API. Flickr was considered and not used.
+2. **Each photo gets a detail lookup.** Unsplash search results are abbreviated and leave out the location, so the pipeline calls `GET /photos/:id` once per photo.
+3. **Every API response is kept unchanged** in `raw.api_responses`, so the data can be rebuilt without calling the API again.
+4. **No paid services.** Place lookups and boundaries use OpenStreetMap through Nominatim, which is free for light use.
+
+## Cities and locations
+
+5. **Three cities, in this order: Kyoto, Osaka, Tokyo.** Each city is searched by its own name, never "Japan". A photo whose location only says "Japan" is rejected.
+6. **Coordinates decide a photo's city,** checked against the city boundary from OpenStreetMap. Photos outside the three cities are rejected.
+7. **Each city gets 100 rendered photos,** with at most 10 photos per spot.
+8. **A spot is a cluster of locations within 50 m,** with a fixed anchor point.
+9. **Approximate pins go at the city centre.** A point shared by 2 or more photos, or a location that is only the city name, is marked approximate and placed at the city's centre point from Nominatim.
+10. **For now, approximate photos count toward each city's 100.** Decided on 2026-12-20. This will be revisited once the map is built, if the stacked pins at each city centre look like a problem.
+11. **Until grading exists, the order photos were first seen decides which ones render.**
+
+## Map design
+
+12. **The map is based on a light, paper-like design,** with no contour rings.
+13. **Locations are marked with purple teardrop pins.**
+14. **The sidebar entry is named "Trip Log".**
+15. **Hovering a location name or pin shows a large photo preview.**
+16. **Clicking a location opens a panel from the bottom of the screen** that shows all the photos of that location.
+17. **Filter tags sit at the top right of the map.** The time-of-day tags are All day, Daylight, Golden hour, and Night. The subject tags are Temples & Shrines, Streets, Nature & Blossoms, and Night. The prototype filters photos using whatever the data supports. No field records when a photo was taken, so time of day is inferred from Unsplash tags and photo descriptions, and subject tags come from the same text. Night is the most reliable inference and golden hour the least. A photo that matches no time-of-day words counts as daylight (decided 2026-12-20).
+
+## Open
+
+- How photos will be graded.
+- Whether approximate photos should keep counting toward the 100, after the map is reviewed (see 10).
