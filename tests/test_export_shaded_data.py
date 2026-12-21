@@ -18,10 +18,6 @@ CITY = {
 }
 
 
-def square(lng, lat, size=0.2):
-    return [[[lng, lat], [lng + size, lat], [lng + size, lat + size], [lng, lat + size], [lng, lat]]]
-
-
 def photo(photo_id, approximate, rank, **overrides):
     row = {
         "photo_id": photo_id, "city_id": "tokyo", "city_rank": rank,
@@ -37,21 +33,43 @@ def photo(photo_id, approximate, rank, **overrides):
     return row | overrides
 
 
-def city_row(polygons):
-    boundary = {"type": "MultiPolygon", "coordinates": polygons}
-    return CITY | {"boundary_geojson": json.dumps(boundary)}
+SQL_TYPES = {bool: "boolean", int: "integer", float: "double", str: "varchar", type(None): "varchar"}
+BOUNDARIES = (
+    '{"type":"FeatureCollection", "features":[{"type":"Feature","id":"tokyo",'
+    '"properties":{"city_id":"tokyo","name_ja":"東京都","part_is_far_island":[false,true]},'
+    '"geometry":{"type":"MultiPolygon","coordinates":[[[[139.6,35.5],[139.8,35.5],[139.8,35.7],[139.6,35.5]]],'
+    '[[[139.5,33.5],[139.7,33.5],[139.7,33.7],[139.5,33.5]]]]}}]}\n'
+).encode()
 
 
-def test_islands_far_from_the_centre_are_left_out_of_the_drawing():
-    mainland, island = square(139.6, 35.5), square(139.5, 33.5)
-    data = export_shaded_data.build([city_row([mainland, island])], [])
-    assert len(data["cities"][0]["boundary"]) == 1
-    assert data["cities"][0]["boundary"][0][0][0] == [139.6, 35.5]
+def write_db(path, photos):
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("create schema core")
+        connection.execute("create table core.cities (city_id varchar, name_en varchar, name_ja varchar, "
+                           "center_latitude double, center_longitude double, pull_order integer)")
+        connection.execute("insert into core.cities values (?, ?, ?, ?, ?, 1)", list(CITY.values()))
+        columns = ", ".join(f"{name} {SQL_TYPES[type(value)]}" for name, value in photos[0].items())
+        connection.execute(f"create table core.map_photos ({columns})")
+        placeholders = ", ".join("?" * len(photos[0]))
+        connection.executemany(f"insert into core.map_photos values ({placeholders})", [list(p.values()) for p in photos])
+
+
+def test_export_copies_the_boundary_file_unchanged_and_keeps_the_boundary_out_of_the_json(tmp_path):
+    db = tmp_path / "triplog.duckdb"
+    write_db(db, [photo("a", False, 1)])
+    source = tmp_path / "city_boundaries.geojson"
+    source.write_bytes(BOUNDARIES)
+    out = tmp_path / "page" / "data" / "shaded.json"
+    export_shaded_data.main(["--db", str(db), "--out", str(out), "--boundaries", str(source)])
+    assert (out.parent / "city_boundaries.geojson").read_bytes() == BOUNDARIES
+    [city] = json.loads(out.read_text(encoding="utf-8"))["cities"]
+    assert "boundary" not in city
+    assert [p["id"] for p in city["photos"]] == ["a"]
 
 
 def test_exact_photos_use_the_spot_anchor_and_approximate_photos_use_the_city_centre():
     photos = [photo("exact", False, 1), photo("rough", True, 2)]
-    data = export_shaded_data.build([city_row([square(139.6, 35.5)])], photos)
+    data = export_shaded_data.build([CITY], photos)
     by_id = {p["id"]: p for p in data["cities"][0]["photos"]}
     assert (by_id["exact"]["lng"], by_id["exact"]["lat"]) == (139.8, 35.7)
     assert (by_id["rough"]["lng"], by_id["rough"]["lat"]) == (139.76, 35.68)
@@ -60,14 +78,14 @@ def test_exact_photos_use_the_spot_anchor_and_approximate_photos_use_the_city_ce
 
 def test_photos_are_ordered_by_city_rank():
     photos = [photo("b", False, 2), photo("a", False, 1), photo("other", False, 1, city_id="kyoto")]
-    data = export_shaded_data.build([city_row([square(139.6, 35.5)])], photos)
+    data = export_shaded_data.build([CITY], photos)
     assert [p["id"] for p in data["cities"][0]["photos"]] == ["a", "b"]
 
 
 def test_tags_are_copied_from_the_columns():
     tagged = photo("a", False, 1, time_of_day="golden_hour", is_temples_shrines=True, is_food=True)
     untagged = photo("b", False, 2, time_of_day="night")
-    data = export_shaded_data.build([city_row([square(139.6, 35.5)])], [tagged, untagged])
+    data = export_shaded_data.build([CITY], [tagged, untagged])
     a, b = data["cities"][0]["photos"]
     assert (a["time"], a["subjects"]) == ("golden_hour", ["temples", "food"])
     assert (b["time"], b["subjects"]) == ("night", [])
@@ -79,8 +97,10 @@ def test_export_fails_clearly_on_a_database_without_the_tag_columns(tmp_path, ca
         connection.execute("create schema core")
         connection.execute("create table core.map_photos (photo_id varchar, is_streets boolean)")
     out = tmp_path / "out.json"
+    boundaries = tmp_path / "city_boundaries.geojson"
+    boundaries.write_bytes(BOUNDARIES)
     with pytest.raises(SystemExit) as exit_info:
-        export_shaded_data.main(["--db", str(db), "--out", str(out)])
+        export_shaded_data.main(["--db", str(db), "--out", str(out), "--boundaries", str(boundaries)])
     assert exit_info.value.code != 0
     error = capsys.readouterr().err
     assert "time_of_day" in error and "is_temples_shrines" in error and "is_food" in error
@@ -90,7 +110,7 @@ def test_export_fails_clearly_on_a_database_without_the_tag_columns(tmp_path, ca
 
 
 def test_unsplash_links_carry_the_referral_parameters():
-    data = export_shaded_data.build([city_row([square(139.6, 35.5)])], [photo("a", False, 1)])
+    data = export_shaded_data.build([CITY], [photo("a", False, 1)])
     record = data["cities"][0]["photos"][0]
     assert "utm_source=triplog" in record["photographerUrl"]
     assert "utm_source=triplog" in record["photoUrl"]

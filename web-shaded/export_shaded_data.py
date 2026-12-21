@@ -1,7 +1,8 @@
-"""Export the city boundaries and map photos from a TripLog DuckDB file to the JSON the shaded city map loads."""
+"""Export the map photos from a TripLog DuckDB file and copy the city boundary GeoJSON for the shaded city map."""
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -11,10 +12,10 @@ import duckdb
 HERE = Path(__file__).resolve().parent
 DEFAULT_DB = HERE.parent / "data" / "triplog.duckdb"
 DEFAULT_OUT = HERE / "data" / "shaded.json"
+DEFAULT_BOUNDARIES = HERE.parents[1] / "triplog-boundary-geojson" / "city_boundaries.geojson"
+BOUNDARIES_NAME = "city_boundaries.geojson"
 
 UTM = {"utm_source": "triplog", "utm_medium": "referral"}
-SIMPLIFY_DEGREES = 0.0004
-MAINLAND_RADIUS_DEGREES = 0.6
 
 SUBJECT_COLUMNS = {
     "temples": "is_temples_shrines",
@@ -34,22 +35,6 @@ def with_utm(url):
     query = dict(parse_qsl(parts.query))
     query.update(UTM)
     return urlunsplit(parts._replace(query=urlencode(query)))
-
-
-def round_ring(ring):
-    return [[round(x, 5), round(y, 5)] for x, y in ring]
-
-
-def mainland_polygons(multipolygon, centre_lng, centre_lat):
-    kept = []
-    polygons = multipolygon["coordinates"] if multipolygon["type"] == "MultiPolygon" else [multipolygon["coordinates"]]
-    for polygon in polygons:
-        xs = [x for x, _ in polygon[0]]
-        ys = [y for _, y in polygon[0]]
-        mid_lng, mid_lat = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        if abs(mid_lng - centre_lng) <= MAINLAND_RADIUS_DEGREES and abs(mid_lat - centre_lat) <= MAINLAND_RADIUS_DEGREES:
-            kept.append([round_ring(ring) for ring in polygon])
-    return kept
 
 
 def pin_position(photo, city):
@@ -94,7 +79,6 @@ def build(cities, photos):
             "name": city["name_en"],
             "nameJa": city["name_ja"],
             "center": [city["center_longitude"], city["center_latitude"]],
-            "boundary": mainland_polygons(json.loads(city["boundary_geojson"]), city["center_longitude"], city["center_latitude"]),
             "photos": [photo_record(p, city) for p in city_photos],
         })
     return {"cities": out}
@@ -123,10 +107,8 @@ def require_tag_columns(connection):
 def read(db_path):
     with duckdb.connect(str(db_path), read_only=True) as connection:
         require_tag_columns(connection)
-        connection.execute("load spatial")
-        cities = rows(connection, f"""
-            select city_id, name_en, name_ja, center_latitude, center_longitude,
-                   ST_AsGeoJSON(ST_SimplifyPreserveTopology(boundary, {SIMPLIFY_DEGREES})) as boundary_geojson
+        cities = rows(connection, """
+            select city_id, name_en, name_ja, center_latitude, center_longitude
             from core.cities order by pull_order, city_id""")
         photos = rows(connection, f"""
             select photo_id, city_id, city_rank, spot_anchor_latitude, spot_anchor_longitude, latitude, longitude,
@@ -141,9 +123,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="TripLog DuckDB file, opened read-only")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="JSON file to write")
+    parser.add_argument("--boundaries", type=Path, default=DEFAULT_BOUNDARIES,
+                        help=f"city boundary GeoJSON, copied unchanged next to the JSON as {BOUNDARIES_NAME}")
     args = parser.parse_args(argv)
     if not args.db.exists():
         parser.error(f"database not found: {args.db}")
+    if not args.boundaries.exists():
+        parser.error(f"boundary GeoJSON not found: {args.boundaries}")
 
     try:
         cities, photos = read(args.db)
@@ -152,10 +138,11 @@ def main(argv=None):
     data = build(cities, photos)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    boundaries = shutil.copyfile(args.boundaries, args.out.parent / BOUNDARIES_NAME)
     for city in data["cities"]:
         approximate = sum(p["approximate"] for p in city["photos"])
-        print(f"{city['name']}: {len(city['photos'])} photos, {approximate} approximate, {len(city['boundary'])} boundary parts", file=sys.stderr)
-    print(f"Wrote {args.out}", file=sys.stderr)
+        print(f"{city['name']}: {len(city['photos'])} photos, {approximate} approximate", file=sys.stderr)
+    print(f"Wrote {args.out} and {boundaries}", file=sys.stderr)
 
 
 if __name__ == "__main__":

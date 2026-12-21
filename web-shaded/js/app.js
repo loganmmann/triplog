@@ -8,120 +8,149 @@ const el = (tag, cls, text) => {
   return e;
 };
 const SVG_NS = "http://www.w3.org/2000/svg";
+function icon(id) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "i");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `#${id}`);
+  svg.append(use);
+  return svg;
+}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const reduced = matchMedia("(prefers-reduced-motion:reduce)");
 const UNSPLASH = "https://unsplash.com/?utm_source=triplog&utm_medium=referral";
+const STYLE_URL = "https://tiles.versatiles.org/assets/styles/muted/en.json";
+
+const JAPAN_BOUNDS = [[122, 19.5], [155, 46]];
+const JAPAN_MIN_ZOOM = 4;
+const MAX_ZOOM = 17;
+const OVERVIEW_TITLE = "Japan";
+const SHADE = 0.82;
+const MIN_CLICK_IN = 0.5;
+const SHADE_COLORS = {kyoto: "#b4d3b9", osaka: "#a9cfc7", tokyo: "#9fc4cf"};
+const OUTLINE = "#f6faf8", INK = "#2b1b3d";
 
 const TIMES = [["all", "All day", "t-all"], ["daylight", "Daylight", "t-day"], ["golden_hour", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
 
-const stage = $("stage"), map = $("map"), pin = $("pin"), sheet = $("sheet");
-const st = {cities: [], selected: null, hot: null, time: "all", subjects: new Set(), view: null, tween: null};
-let W = 0, H = 0;
+const stage = $("stage"), pin = $("pin"), sheet = $("sheet"), place = $("place"), cityIn = $("cityIn"), cityList = $("cityList");
+const st = {cities: [], selected: null, hot: null, time: "all", subjects: new Set(), overview: null};
 
-const UNITS_PER_DEGREE = 2000, LNG_SCALE = Math.cos(35 * Math.PI / 180);
-let lng0 = 0, lat1 = 0;
-const project = (lng, lat) => [(lng - lng0) * LNG_SCALE * UNITS_PER_DEGREE, (lat1 - lat) * UNITS_PER_DEGREE];
+const map = new maplibregl.Map({
+  container: "map",
+  style: STYLE_URL,
+  maxBounds: JAPAN_BOUNDS,
+  minZoom: JAPAN_MIN_ZOOM,
+  maxZoom: MAX_ZOOM,
+  attributionControl: {compact: false, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>'},
+  dragRotate: false,
+  touchPitch: false,
+});
+map.touchZoomRotate.disableRotation();
+map.keyboard.disableRotation();
+map.on("style.load", () => map.setProjection({type: "mercator"}));
+const mapLoaded = map.once("load");
 
-function bboxOf(rings) {
-  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-  for (const ring of rings) for (const [x, y] of ring) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
-  return [a, b, c, d];
+function shadeStops(city) {
+  const o = st.overview.zoom, z = city.camera.zoom;
+  return z - 1 > o ? [[o, SHADE], [z - 1, SHADE / 3], [z, 0]] : [[o, SHADE], [z, 0]];
 }
-const union = boxes => [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
+const isShaded = (city, zoom) => zoom < shadeStops(city).at(-1)[0];
+const hovered = ["boolean", ["feature-state", "hover"], false];
+const selected = ["boolean", ["feature-state", "selected"], false];
+const byZoom = (city, value) => ["interpolate", ["linear"], ["zoom"], ...shadeStops(city).flatMap(([zoom, opacity]) => [zoom, value(opacity)])];
+const fillOpacity = city => byZoom(city, opacity => ["case", hovered, opacity / SHADE, opacity]);
+const lineOpacity = city => byZoom(city, opacity => opacity / SHADE);
+const shadeLayer = city => `shade-${city.id}`;
+const outlineLayer = city => `outline-${city.id}`;
+const setState = (city, state) => map.setFeatureState({source: "cities", id: city.id}, state);
 
-function viewFor(box, inset) {
-  const freeW = W - inset.l - inset.r, freeH = H - inset.t - inset.b;
-  const s = Math.min(freeW / (box[2] - box[0]), freeH / (box[3] - box[1]));
-  const bx = (box[0] + box[2]) / 2, by = (box[1] + box[3]) / 2;
-  return {s, cx: bx - (inset.l + freeW / 2 - W / 2) / s, cy: by - (inset.t + freeH / 2 - H / 2) / s};
-}
-const toScreen = ([x, y], v = st.view) => [(x - v.cx) * v.s + W / 2, (y - v.cy) * v.s + H / 2];
-function overviewView() {
-  const small = W < 900;
-  return viewFor(st.overviewBox, {t: small ? 130 : 170, r: 40, b: 40, l: 40});
-}
-function cityView(city) {
-  const small = W < 900;
-  return viewFor(city.box, {t: small ? 120 : 150, r: 60, b: H * 0.46 + 24, l: 60});
+function boundsOf(points) {
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const [lng, lat] of points) { w = Math.min(w, lng); s = Math.min(s, lat); e = Math.max(e, lng); n = Math.max(n, lat); }
+  return [[w, s], [e, n]];
 }
 
-function render() {
-  const v = st.view;
-  map.setAttribute("viewBox", `${v.cx - W / 2 / v.s} ${v.cy - H / 2 / v.s} ${W / v.s} ${H / v.s}`);
+function cityRecord(city, boundaries) {
+  const feature = boundaries.features.find(f => f.properties.city_id === city.id);
+  if (!feature) throw new Error(`data/city_boundaries.geojson has no boundary for ${city.name}.`);
+  const {part_is_far_island: far} = feature.properties;
+  const near = feature.geometry.coordinates.filter((_, i) => !far[i]);
+  const label = el("div", "lab");
+  const ja = el("span", null, city.nameJa);
+  ja.lang = "ja";
+  label.append(el("b", null, city.name), ja);
+  $("labels").append(label);
+  return {...city, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
+}
+
+const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
+function fitCameras() {
+  const small = innerWidth <= 900;
+  st.overview = fit(boundsOf(st.cities.flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
   for (const c of st.cities) {
-    const [x, y] = toScreen(c.centre);
-    c.label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+    const cam = fit(c.frameBounds, {top: small ? 120 : 150, right: 60, bottom: sheet.offsetHeight + 24, left: 60});
+    c.camera = {center: cam.center, zoom: Math.max(cam.zoom, st.overview.zoom + MIN_CLICK_IN)};
   }
+}
+
+function addCityLayers(boundaries) {
+  map.addSource("cities", {type: "geojson", data: boundaries, promoteId: "city_id"});
+  for (const c of st.cities) {
+    const filter = ["==", ["get", "city_id"], c.id];
+    map.addLayer({id: shadeLayer(c), type: "fill", source: "cities", filter, paint: {"fill-color": SHADE_COLORS[c.id], "fill-opacity": fillOpacity(c)}});
+    map.addLayer({id: outlineLayer(c), type: "line", source: "cities", filter, layout: {"line-join": "round"}, paint: {
+      "line-color": ["case", ["any", hovered, selected], INK, OUTLINE],
+      "line-width": ["case", hovered, 2.5, 2],
+      "line-opacity": lineOpacity(c),
+    }});
+  }
+}
+
+function refit() {
+  fitCameras();
+  for (const c of st.cities) {
+    map.setPaintProperty(shadeLayer(c), "fill-opacity", fillOpacity(c));
+    map.setPaintProperty(outlineLayer(c), "line-opacity", lineOpacity(c));
+  }
+  placeOverlays();
+}
+
+function placeOverlays() {
+  const zoom = map.getZoom();
+  for (const c of st.cities) {
+    const {x, y} = map.project(c.center);
+    c.label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+    c.label.classList.toggle("off", !isShaded(c, zoom));
+  }
+  if (st.hot && !isShaded(st.hot, zoom)) hover(null);
   placePin();
   if (st.hot && !st.selected) placePreview(st.hot);
 }
 
-function fly(to, ms = 700) {
-  const from = {...st.view};
-  cancelAnimationFrame(st.tween);
-  if (reduced.matches || ms === 0) { st.view = to; render(); map.classList.remove("moving"); return; }
-  map.classList.add("moving");
-  const t0 = performance.now();
-  const tick = now => {
-    const t = clamp((now - t0) / ms, 0, 1), e = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
-    st.view = {s: from.s * Math.pow(to.s / from.s, e), cx: from.cx + (to.cx - from.cx) * e, cy: from.cy + (to.cy - from.cy) * e};
-    render();
-    if (t < 1) st.tween = requestAnimationFrame(tick); else map.classList.remove("moving");
-  };
-  st.tween = requestAnimationFrame(tick);
-}
-
-function ringsToPath(rings) {
-  return rings.map(r => "M" + r.map(p => project(p[0], p[1]).map(n => n.toFixed(1)).join(" ")).join("L") + "Z").join("");
-}
-
-function buildCity(c) {
-  const rings = c.boundary.flatMap(polygon => polygon.map(ring => ring.map(([x, y]) => project(x, y))));
-  c.box = bboxOf(rings);
-  c.centre = project(c.center[0], c.center[1]);
-  const g = document.createElementNS(SVG_NS, "g");
-  g.setAttribute("class", "city");
-  g.dataset.id = c.id;
-  g.setAttribute("tabindex", "0");
-  g.setAttribute("role", "button");
-  g.setAttribute("aria-label", `${c.name}, ${c.photos.length} photos. Open collection.`);
-  const d = ringsToPath(c.boundary.flat());
-  for (const cls of ["shade", "hatch"]) {
-    const p = document.createElementNS(SVG_NS, "path");
-    p.setAttribute("class", cls);
-    p.setAttribute("d", d);
-    p.setAttribute("fill-rule", "evenodd");
-    g.append(p);
-  }
-  g.addEventListener("pointerenter", () => hover(c));
-  g.addEventListener("pointerleave", () => hover(null));
-  g.addEventListener("focus", () => { if (g.matches(":focus-visible")) hover(c); });
-  g.addEventListener("blur", () => hover(null));
-  g.addEventListener("click", e => { e.stopPropagation(); select(c); });
-  g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(c); } });
-  c.g = g;
-  $("cities").append(g);
-
-  c.label = el("div", "lab");
-  c.label.append(el("b", null, c.name), el("span", null, c.nameJa));
-  c.label.querySelector("span").lang = "ja";
-  $("labels").append(c.label);
-}
+const shadedCityIn = features => features
+  .map(f => st.cities.find(c => c.id === f.properties.city_id))
+  .find(c => isShaded(c, map.getZoom()));
 
 const photoCount = n => `${n} ${n === 1 ? "photo" : "photos"}`;
 
 function hover(city) {
+  if (city === st.hot) return;
+  if (st.hot) setState(st.hot, {hover: false});
   st.hot = city;
-  if (st.selected) return;
-  for (const c of st.cities) { c.g.classList.toggle("hot", c === city); c.label.classList.toggle("hot", c === city); }
+  if (city) setState(city, {hover: true});
+  map.getCanvas().style.cursor = city ? "pointer" : "";
+  for (const c of st.cities) c.label.classList.toggle("hot", c === city);
+  showPreview(st.selected ? null : city);
+}
+function showPreview(city) {
   const pv = $("preview");
-  if (!city) { pv.classList.remove("on"); pv.setAttribute("aria-hidden", "true"); return; }
+  pv.classList.toggle("on", !!city);
+  pv.setAttribute("aria-hidden", String(!city));
+  if (!city) return;
   $("pvName").textContent = city.name;
   const shown = visiblePhotos(city, st.time, st.subjects);
   $("pvCount").textContent = photoCount(shown.length);
-  const grid = $("pvGrid");
-  grid.replaceChildren(...shown.slice(0, 4).map(p => {
+  $("pvGrid").replaceChildren(...shown.slice(0, 4).map(p => {
     const span = el("span"), img = el("img");
     img.src = p.thumb || p.src;
     img.alt = "";
@@ -131,11 +160,10 @@ function hover(city) {
     return span;
   }));
   placePreview(city);
-  pv.classList.add("on");
-  pv.setAttribute("aria-hidden", "false");
 }
 function placePreview(city) {
-  const pv = $("preview"), [x, y] = toScreen(city.centre), w = pv.offsetWidth, h = pv.offsetHeight;
+  const pv = $("preview"), {x, y} = map.project(city.center), w = pv.offsetWidth, h = pv.offsetHeight;
+  const W = stage.clientWidth, H = stage.clientHeight;
   const left = x > W * 0.6 ? x - 34 - w : x + 34;
   pv.style.left = clamp(left, 12, W - w - 12) + "px";
   pv.style.top = clamp(y - h / 2, 12, H - h - 12) + "px";
@@ -143,33 +171,31 @@ function placePreview(city) {
 
 function select(city) {
   hover(null);
+  if (st.selected) setState(st.selected, {selected: false});
   st.selected = city;
-  stage.classList.add("zoomed");
-  map.classList.add("zoomed");
-  for (const c of st.cities) { c.g.classList.toggle("on", c === city); c.label.classList.toggle("off", c === city); c.g.tabIndex = c === city ? -1 : 0; }
+  setState(city, {selected: true});
+  place.textContent = city.name;
   $("shName").textContent = city.name;
   $("shJa").textContent = city.nameJa;
-  $("sub").hidden = true;
   fillPhotos(city);
   sheet.inert = false;
   sheet.classList.add("open");
   $("shName").focus({preventScroll: true});
-  fly(cityView(city));
+  map.flyTo(city.camera);
 }
 
 function back() {
   if (!st.selected) return;
-  const from = st.selected;
+  hover(null);
+  setState(st.selected, {selected: false});
   st.selected = null;
+  place.textContent = OVERVIEW_TITLE;
   showPin(null);
-  stage.classList.remove("zoomed");
-  map.classList.remove("zoomed");
-  for (const c of st.cities) { c.g.classList.remove("on"); c.label.classList.remove("off"); c.g.tabIndex = 0; }
-  $("sub").hidden = false;
+  const focusInSheet = sheet.contains(document.activeElement);
   sheet.classList.remove("open");
   sheet.inert = true;
-  fly(overviewView());
-  from.g.focus({preventScroll: true});
+  if (focusInSheet) place.focus({preventScroll: true});
+  map.flyTo(st.overview);
 }
 
 const safeUrl = u => (u && /^https:\/\//.test(u) ? u : null);
@@ -225,11 +251,6 @@ function fillPhotos(city) {
   box.parentElement.scrollTop = 0;
 }
 
-function refresh() {
-  if (st.selected) fillPhotos(st.selected);
-  else if (st.hot) hover(st.hot);
-}
-
 let pinned = null;
 function showPin(photo) {
   pinned = photo;
@@ -240,28 +261,22 @@ function showPin(photo) {
 }
 function placePin() {
   if (!pinned) return;
-  const [x, y] = toScreen(project(pinned.lng, pinned.lat));
+  const {x, y} = map.project([pinned.lng, pinned.lat]);
   pin.style.transform = `translate(${x}px,${y}px)`;
 }
 
-function buildFilters(root, key) {
+function buildFilters(root) {
   const time = el("fieldset", "time");
   time.append(el("legend", "sr", "Time of day"));
-  for (const [v, label, icon] of TIMES) {
+  for (const [v, label, iconId] of TIMES) {
     const l = el("label");
     const input = el("input");
     input.type = "radio";
-    input.name = `time-${key}`;
+    input.name = "time";
     input.value = v;
     input.checked = v === st.time;
-    input.addEventListener("change", () => setTime(v));
-    l.append(input);
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("class", "i");
-    const use = document.createElementNS(SVG_NS, "use");
-    use.setAttribute("href", `#${icon}`);
-    svg.append(use);
-    l.append(svg, label);
+    input.addEventListener("change", () => { st.time = v; fillPhotos(st.selected); });
+    l.append(input, icon(iconId), label);
     time.append(l);
   }
   const cats = el("div", "cats");
@@ -270,57 +285,110 @@ function buildFilters(root, key) {
   for (const [v, label] of SUBJECTS) {
     const b = el("button", "cat", label);
     b.type = "button";
-    b.dataset.k = v;
     b.setAttribute("aria-pressed", "false");
-    b.addEventListener("click", () => toggleSubject(v));
+    b.addEventListener("click", () => {
+      if (st.subjects.has(v)) st.subjects.delete(v);
+      else st.subjects.add(v);
+      b.setAttribute("aria-pressed", String(st.subjects.has(v)));
+      fillPhotos(st.selected);
+    });
     cats.append(b);
   }
   root.append(time, cats);
 }
-function setTime(v) {
-  st.time = v;
-  for (const i of document.querySelectorAll(".time input")) i.checked = i.value === v;
-  refresh();
-}
-function toggleSubject(v) {
-  if (st.subjects.has(v)) st.subjects.delete(v);
-  else st.subjects.add(v);
-  for (const b of document.querySelectorAll(`.cat[data-k="${v}"]`)) b.setAttribute("aria-pressed", String(st.subjects.has(v)));
-  refresh();
-}
 
-function size() {
-  W = stage.clientWidth;
-  H = stage.clientHeight;
+const picker = {matches: [], options: [], active: -1};
+function openList() {
+  const typed = cityIn.value.trim().toLowerCase();
+  picker.matches = st.cities.filter(c => c.name.toLowerCase().startsWith(typed));
+  picker.options = picker.matches.map((c, i) => {
+    const li = el("li", null, c.name);
+    li.id = `city-option-${c.id}`;
+    li.setAttribute("role", "option");
+    if (c === st.selected) li.append(el("span", "sr", ", open now"), icon("check"));
+    li.addEventListener("pointerdown", e => e.preventDefault());
+    li.addEventListener("pointermove", () => highlight(i));
+    li.addEventListener("click", () => choose(c));
+    return li;
+  });
+  const none = el("li", "none", "No matching city.");
+  none.setAttribute("role", "option");
+  none.setAttribute("aria-disabled", "true");
+  cityList.replaceChildren(...(picker.options.length ? picker.options : [none]));
+  cityList.hidden = false;
+  cityIn.setAttribute("aria-expanded", "true");
+  highlight(typed && picker.matches.length ? 0 : -1);
 }
-async function start() {
-  const res = await fetch("data/shaded.json");
-  if (!res.ok) throw new Error(`data/shaded.json: HTTP ${res.status}. Run export_shaded_data.py first.`);
-  st.cities = (await res.json()).cities;
-  const all = st.cities.flatMap(c => c.boundary.flatMap(p => p[0]));
-  lng0 = Math.min(...all.map(p => p[0]));
-  lat1 = Math.max(...all.map(p => p[1]));
-  for (const c of st.cities) buildCity(c);
-  st.overviewBox = union(st.cities.map(c => c.box));
-  buildFilters($("topFilters"), "top");
-  buildFilters($("sheetFilters"), "sheet");
-  size();
-  st.view = overviewView();
-  render();
+function closeList() {
+  cityList.hidden = true;
+  cityIn.setAttribute("aria-expanded", "false");
+  highlight(-1);
 }
-
-addEventListener("resize", () => {
-  size();
-  st.view = st.selected ? cityView(st.selected) : overviewView();
-  render();
+function highlight(i) {
+  picker.active = i;
+  picker.options.forEach((li, j) => li.setAttribute("aria-selected", String(j === i)));
+  if (i < 0) cityIn.removeAttribute("aria-activedescendant");
+  else cityIn.setAttribute("aria-activedescendant", picker.options[i].id);
+}
+function choose(city) {
+  cityIn.value = "";
+  closeList();
+  select(city);
+}
+cityIn.addEventListener("focus", openList);
+cityIn.addEventListener("input", openList);
+cityIn.addEventListener("blur", closeList);
+cityIn.addEventListener("keydown", e => {
+  const n = picker.matches.length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (cityList.hidden) return openList();
+    if (!n) return;
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    highlight(picker.active < 0 ? (step > 0 ? 0 : n - 1) : (picker.active + step + n) % n);
+  } else if (e.key === "Enter" && picker.active >= 0) {
+    e.preventDefault();
+    choose(picker.matches[picker.active]);
+  } else if (e.key === "Escape" && !cityList.hidden) {
+    e.stopPropagation();
+    closeList();
+  }
 });
-map.addEventListener("click", back);
+
+async function getJson(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}. Run export_shaded_data.py first.`);
+  return res.json();
+}
+
+async function start() {
+  const [shaded, boundaries] = await Promise.all([getJson("data/shaded.json"), getJson("data/city_boundaries.geojson")]);
+  st.cities = shaded.cities.map(c => cityRecord(c, boundaries));
+  fitCameras();
+  map.jumpTo(st.overview);
+  buildFilters($("sheetFilters"));
+  await mapLoaded;
+  addCityLayers(boundaries);
+  placeOverlays();
+
+  const shadeLayers = st.cities.map(shadeLayer);
+  map.on("mousemove", shadeLayers, e => hover(shadedCityIn(e.features) ?? null));
+  map.on("mouseleave", shadeLayers, () => hover(null));
+  map.on("click", shadeLayers, e => {
+    e.preventDefault();
+    const city = shadedCityIn(e.features);
+    if (city) select(city);
+  });
+  map.on("click", e => { if (!e.defaultPrevented) back(); });
+  map.on("move", placeOverlays);
+  map.on("resize", refit);
+}
+
 $("shBack").addEventListener("click", back);
 $("shX").addEventListener("click", back);
 addEventListener("keydown", e => { if (e.key === "Escape") back(); });
 
 start().catch(err => {
-  const p = el("p", "warn", err.message);
-  stage.append(p);
+  $("title").append(el("p", "warn", err.message));
   console.error(err);
 });
