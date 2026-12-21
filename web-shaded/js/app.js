@@ -255,6 +255,7 @@ grip.addEventListener("pointerup", () => {
   else expandSheet(nearest === "full");
 });
 grip.addEventListener("pointercancel", endDrag);
+addEventListener("dragstart", e => { if (drag) e.preventDefault(); });
 grip.addEventListener("click", e => { if (e.detail === 0) toggleSheet(); });
 grip.addEventListener("keydown", e => {
   if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
