@@ -1,3 +1,4 @@
+import {CITY_COLORS, FILL_OPACITY} from "./colors.js";
 import {visiblePhotos} from "./filter.js";
 
 const $ = id => document.getElementById(id);
@@ -24,10 +25,7 @@ const JAPAN_BOUNDS = [[122, 19.5], [155, 46]];
 const JAPAN_MIN_ZOOM = 4;
 const MAX_ZOOM = 17;
 const OVERVIEW_TITLE = "Japan";
-const SHADE = 0.82;
 const MIN_CLICK_IN = 0.5;
-const SHADE_COLORS = {kyoto: "#b4d3b9", osaka: "#a9cfc7", tokyo: "#9fc4cf"};
-const OUTLINE = "#f6faf8", INK = "#2b1b3d";
 
 const TIMES = [["all", "All day", "t-all"], ["daylight", "Daylight", "t-day"], ["golden_hour", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
@@ -52,14 +50,13 @@ const mapLoaded = map.once("load");
 
 function shadeStops(city) {
   const o = st.overview.zoom, z = city.camera.zoom;
-  return z - 1 > o ? [[o, SHADE], [z - 1, SHADE / 3], [z, 0]] : [[o, SHADE], [z, 0]];
+  return z - 1 > o ? [[o, FILL_OPACITY], [z - 1, FILL_OPACITY / 3], [z, 0]] : [[o, FILL_OPACITY], [z, 0]];
 }
 const isShaded = (city, zoom) => zoom < shadeStops(city).at(-1)[0];
 const hovered = ["boolean", ["feature-state", "hover"], false];
-const selected = ["boolean", ["feature-state", "selected"], false];
-const byZoom = (city, value) => ["interpolate", ["linear"], ["zoom"], ...shadeStops(city).flatMap(([zoom, opacity]) => [zoom, value(opacity)])];
-const fillOpacity = city => byZoom(city, opacity => ["case", hovered, opacity / SHADE, opacity]);
-const lineOpacity = city => byZoom(city, opacity => opacity / SHADE);
+const byZoom = stops => ["interpolate", ["linear"], ["zoom"], ...stops.flat()];
+const fillOpacity = city => byZoom(shadeStops(city));
+const lineOpacity = city => byZoom(shadeStops(city).map(([zoom, opacity]) => [zoom, opacity / FILL_OPACITY]));
 const shadeLayer = city => `shade-${city.id}`;
 const outlineLayer = city => `outline-${city.id}`;
 const setState = (city, state) => map.setFeatureState({source: "cities", id: city.id}, state);
@@ -97,10 +94,10 @@ function addCityLayers(boundaries) {
   map.addSource("cities", {type: "geojson", data: boundaries, promoteId: "city_id"});
   for (const c of st.cities) {
     const filter = ["==", ["get", "city_id"], c.id];
-    map.addLayer({id: shadeLayer(c), type: "fill", source: "cities", filter, paint: {"fill-color": SHADE_COLORS[c.id], "fill-opacity": fillOpacity(c)}});
+    map.addLayer({id: shadeLayer(c), type: "fill", source: "cities", filter, paint: {"fill-color": CITY_COLORS[c.id], "fill-opacity": fillOpacity(c)}});
     map.addLayer({id: outlineLayer(c), type: "line", source: "cities", filter, layout: {"line-join": "round"}, paint: {
-      "line-color": ["case", ["any", hovered, selected], INK, OUTLINE],
-      "line-width": ["case", hovered, 2.5, 2],
+      "line-color": "#000000",
+      "line-width": ["case", hovered, 1.5, 0.7],
       "line-opacity": lineOpacity(c),
     }});
   }
@@ -171,9 +168,7 @@ function placePreview(city) {
 
 function select(city) {
   hover(null);
-  if (st.selected) setState(st.selected, {selected: false});
   st.selected = city;
-  setState(city, {selected: true});
   place.textContent = city.name;
   $("shName").textContent = city.name;
   $("shJa").textContent = city.nameJa;
@@ -187,7 +182,6 @@ function select(city) {
 function back() {
   if (!st.selected) return;
   hover(null);
-  setState(st.selected, {selected: false});
   st.selected = null;
   place.textContent = OVERVIEW_TITLE;
   showPin(null);
