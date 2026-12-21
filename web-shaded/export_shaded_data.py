@@ -1,5 +1,3 @@
-"""Export the map photos from a TripLog DuckDB file and copy the city boundary GeoJSON for the shaded city map."""
-
 import argparse
 import json
 import shutil
@@ -120,7 +118,8 @@ def read(db_path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description="Export the map photos from a TripLog DuckDB file and copy the city boundary GeoJSON for the shaded city map.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="TripLog DuckDB file, opened read-only")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="JSON file to write")
     parser.add_argument("--boundaries", type=Path, default=DEFAULT_BOUNDARIES,
