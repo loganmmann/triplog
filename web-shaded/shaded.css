@@ -83,7 +83,6 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .cat{height:32px;padding:0 11px;border-radius:4px;font-size:13px;font-weight:600;background:rgba(243,247,245,.94);transition:background .18s,color .18s;white-space:nowrap;display:flex;align-items:center}
 .cat:hover{background:#fff;box-shadow:inset 0 0 0 1.5px var(--ink)}
 .cat[aria-pressed=true]{background:var(--ink);color:#fff}
-.filters .note{font-size:12px;color:var(--ink-2);text-shadow:0 0 3px var(--ground),0 0 3px var(--ground)}
 
 .preview{position:absolute;left:0;top:0;width:276px;padding:10px;background:var(--sheet);border-radius:6px;box-shadow:var(--shadow);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .22s var(--out);z-index:4}
 .preview.on{opacity:1;transform:none}
@@ -112,7 +111,8 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .sfilters .time label{height:34px;font-size:14px;padding:0 11px}
 .sfilters .cats{width:auto;min-width:0;justify-content:flex-start}
 .sfilters .cat{background:var(--sheet-2);height:30px}
-.sfilters .note{width:100%;font-size:12px;color:var(--ink-2)}
+.sfilters .cat[aria-pressed=true]{background:var(--ink)}
+.photos .empty{grid-column:1/-1;padding:28px 0;font-size:15px;color:var(--ink-2)}
 .body{flex:1;overflow:auto;padding:14px 18px 22px;min-height:0}
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px 14px}
 .photo{min-width:0;border-radius:4px;transition:background .18s}

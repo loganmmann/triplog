@@ -1,3 +1,5 @@
+import {visiblePhotos} from "./filter.js";
+
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -10,7 +12,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const reduced = matchMedia("(prefers-reduced-motion:reduce)");
 const UNSPLASH = "https://unsplash.com/?utm_source=triplog&utm_medium=referral";
 
-const TIMES = [["all", "All day", "t-all"], ["day", "Daylight", "t-day"], ["golden", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
+const TIMES = [["all", "All day", "t-all"], ["daylight", "Daylight", "t-day"], ["golden_hour", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
 
 const stage = $("stage"), map = $("map"), pin = $("pin"), sheet = $("sheet");
@@ -107,6 +109,8 @@ function buildCity(c) {
   $("labels").append(c.label);
 }
 
+const photoCount = n => `${n} ${n === 1 ? "photo" : "photos"}`;
+
 function hover(city) {
   st.hot = city;
   if (st.selected) return;
@@ -114,9 +118,10 @@ function hover(city) {
   const pv = $("preview");
   if (!city) { pv.classList.remove("on"); pv.setAttribute("aria-hidden", "true"); return; }
   $("pvName").textContent = city.name;
-  $("pvCount").textContent = `${city.photos.length} photos`;
+  const shown = visiblePhotos(city, st.time, st.subjects);
+  $("pvCount").textContent = photoCount(shown.length);
   const grid = $("pvGrid");
-  grid.replaceChildren(...city.photos.slice(0, 4).map(p => {
+  grid.replaceChildren(...shown.slice(0, 4).map(p => {
     const span = el("span"), img = el("img");
     img.src = p.thumb || p.src;
     img.alt = "";
@@ -144,7 +149,6 @@ function select(city) {
   for (const c of st.cities) { c.g.classList.toggle("on", c === city); c.label.classList.toggle("off", c === city); c.g.tabIndex = c === city ? -1 : 0; }
   $("shName").textContent = city.name;
   $("shJa").textContent = city.nameJa;
-  $("shCount").textContent = `${city.photos.length} photos`;
   $("sub").hidden = true;
   fillPhotos(city);
   sheet.inert = false;
@@ -214,9 +218,16 @@ function photoCard(p) {
 }
 
 function fillPhotos(city) {
-  const box = $("photos");
-  box.replaceChildren(...city.photos.map(photoCard));
+  const box = $("photos"), shown = visiblePhotos(city, st.time, st.subjects);
+  $("shCount").textContent = photoCount(shown.length);
+  showPin(null);
+  box.replaceChildren(...(shown.length ? shown.map(photoCard) : [el("p", "empty", "No photos match these filters.")]));
   box.parentElement.scrollTop = 0;
+}
+
+function refresh() {
+  if (st.selected) fillPhotos(st.selected);
+  else if (st.hot) hover(st.hot);
 }
 
 let pinned = null;
@@ -269,10 +280,12 @@ function buildFilters(root, key) {
 function setTime(v) {
   st.time = v;
   for (const i of document.querySelectorAll(".time input")) i.checked = i.value === v;
+  refresh();
 }
 function toggleSubject(v) {
   st.subjects.has(v) ? st.subjects.delete(v) : st.subjects.add(v);
   for (const b of document.querySelectorAll(`.cat[data-k="${v}"]`)) b.setAttribute("aria-pressed", String(st.subjects.has(v)));
+  refresh();
 }
 
 function size() {
@@ -290,7 +303,6 @@ async function start() {
   st.overviewBox = union(st.cities.map(c => c.box));
   buildFilters($("topFilters"), "top");
   buildFilters($("sheetFilters"), "sheet");
-  $("sheetFilters").append(el("p", "note", "Time and subject filters are not connected to photo tags yet."));
   size();
   st.view = overviewView();
   render();

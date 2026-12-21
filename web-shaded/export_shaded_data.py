@@ -16,6 +16,16 @@ UTM = {"utm_source": "triplog", "utm_medium": "referral"}
 SIMPLIFY_DEGREES = 0.0004
 MAINLAND_RADIUS_DEGREES = 0.6
 
+SUBJECT_COLUMNS = {
+    "temples": "is_temples_shrines",
+    "streets": "is_streets",
+    "nature": "is_nature_blossoms",
+    "architecture": "is_architecture",
+    "people": "is_people",
+    "food": "is_food",
+}
+TAG_COLUMNS = ["time_of_day", *SUBJECT_COLUMNS.values()]
+
 
 def with_utm(url):
     if not url:
@@ -69,6 +79,8 @@ def photo_record(photo, city):
         "district": photo["district_name"],
         "lng": lng,
         "lat": lat,
+        "time": photo["time_of_day"],
+        "subjects": [key for key, column in SUBJECT_COLUMNS.items() if photo[column]],
     }
 
 
@@ -94,17 +106,33 @@ def rows(connection, sql):
     return [dict(zip(names, values)) for values in cursor.fetchall()]
 
 
+class MissingTagsError(Exception):
+    pass
+
+
+def require_tag_columns(connection):
+    present = {row[0] for row in connection.execute(
+        "select column_name from information_schema.columns where table_schema = 'core' and table_name = 'map_photos'").fetchall()}
+    missing = [column for column in TAG_COLUMNS if column not in present]
+    if missing:
+        raise MissingTagsError(
+            f"core.map_photos is missing the photo tag columns: {', '.join(missing)}. "
+            "The export needs a database with the photo tags.")
+
+
 def read(db_path):
     with duckdb.connect(str(db_path), read_only=True) as connection:
+        require_tag_columns(connection)
         connection.execute("load spatial")
         cities = rows(connection, f"""
             select city_id, name_en, name_ja, center_latitude, center_longitude,
                    ST_AsGeoJSON(ST_SimplifyPreserveTopology(boundary, {SIMPLIFY_DEGREES})) as boundary_geojson
             from core.cities order by pull_order, city_id""")
-        photos = rows(connection, """
+        photos = rows(connection, f"""
             select photo_id, city_id, city_rank, spot_anchor_latitude, spot_anchor_longitude, latitude, longitude,
                    is_approximate, location_name, district_name, description, alt_description,
-                   photographer_name, photographer_url, photo_url, image_url_small, image_url_thumb, color, width, height
+                   photographer_name, photographer_url, photo_url, image_url_small, image_url_thumb, color, width, height,
+                   {", ".join(TAG_COLUMNS)}
             from core.map_photos""")
     return cities, photos
 
@@ -117,7 +145,11 @@ def main(argv=None):
     if not args.db.exists():
         parser.error(f"database not found: {args.db}")
 
-    data = build(*read(args.db))
+    try:
+        cities, photos = read(args.db)
+    except MissingTagsError as error:
+        parser.exit(1, f"{parser.prog}: error: {error}\n")
+    data = build(cities, photos)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     for city in data["cities"]:
