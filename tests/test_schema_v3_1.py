@@ -66,7 +66,11 @@ def test_00_seeds(c):
     seeds = c.execute(
         "select city_id, target_usable_photos, max_photos_per_spot, spot_radius_m from core.cities order by pull_order"
     ).fetchall()
-    assert seeds == [("kyoto", 100, 10, 50.0), ("osaka", 100, 10, 50.0), ("tokyo", 100, 10, 50.0)]
+    first_three = [("kyoto", 100, 10, 50.0), ("osaka", 100, 10, 50.0), ("tokyo", 100, 10, 50.0)]
+    added = [(city, 100, 10, 50.0) for city in (
+        "nagoya", "hiroshima", "nagasaki", "naha", "yokohama", "kobe",
+        "kanazawa", "sendai", "sapporo", "fukuoka", "nara")]
+    assert seeds == first_three + added
 
 
 def test_01_radius_grouping_and_chain(c):
