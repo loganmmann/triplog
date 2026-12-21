@@ -1,5 +1,6 @@
 import {CITY_COLORS, FILL_OPACITY} from "./colors.js";
 import {visiblePhotos} from "./filter.js";
+import {contains} from "./geo.js";
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -77,15 +78,16 @@ function cityRecord(city, boundaries) {
   ja.lang = "ja";
   label.append(el("b", null, city.name), ja);
   $("labels").append(label);
-  return {...city, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
+  return {...city, boundary: feature.geometry, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
 }
 
 const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
+const cityTopInset = () => innerWidth <= 900 ? 120 : 150;
 function fitCameras() {
   const small = innerWidth <= 900;
   st.overview = fit(boundsOf(st.cities.flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
   for (const c of st.cities) {
-    const cam = fit(c.frameBounds, {top: small ? 120 : 150, right: 60, bottom: sheet.offsetHeight + 24, left: 60});
+    const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: sheet.offsetHeight + 24, left: 60});
     c.camera = {center: cam.center, zoom: Math.max(cam.zoom, st.overview.zoom + MIN_CLICK_IN)};
   }
 }
@@ -112,6 +114,12 @@ function refit() {
   placeOverlays();
 }
 
+function focusPoint() {
+  if (!st.selected) return map.getCenter();
+  const {clientWidth: w, clientHeight: h} = map.getContainer();
+  return map.unproject([w / 2, (cityTopInset() + h - sheet.offsetHeight) / 2]);
+}
+
 function placeOverlays() {
   const zoom = map.getZoom();
   for (const c of st.cities) {
@@ -119,6 +127,9 @@ function placeOverlays() {
     c.label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     c.label.classList.toggle("off", !isShaded(c, zoom));
   }
+  const focus = focusPoint().toArray();
+  const city = st.cities.find(c => contains(c.boundary, focus));
+  place.textContent = city && !isShaded(city, zoom) ? city.name : OVERVIEW_TITLE;
   if (st.hot && !isShaded(st.hot, zoom)) hover(null);
   placePin();
   if (st.hot && !st.selected) placePreview(st.hot);
@@ -169,7 +180,6 @@ function placePreview(city) {
 function select(city) {
   hover(null);
   st.selected = city;
-  place.textContent = city.name;
   $("shName").textContent = city.name;
   $("shJa").textContent = city.nameJa;
   fillPhotos(city);
@@ -183,7 +193,6 @@ function back() {
   if (!st.selected) return;
   hover(null);
   st.selected = null;
-  place.textContent = OVERVIEW_TITLE;
   showPin(null);
   const focusInSheet = sheet.contains(document.activeElement);
   sheet.classList.remove("open");
