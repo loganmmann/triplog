@@ -88,12 +88,15 @@ function zoomInAround(camera, anchor, extra) {
 }
 
 const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
-const cityTopInset = () => innerWidth <= 900 ? 120 : 150;
+const cssNumber = (element, name) => parseFloat(getComputedStyle(element).getPropertyValue(name));
+const cityTopInset = () => cssNumber(stage, "--top-inset");
+const restSheetHeight = () => stage.clientHeight * cssNumber(document.documentElement, "--sheet-h") / 100;
+const fullSheetHeight = () => stage.clientHeight - cityTopInset();
 function fitCameras() {
   const small = innerWidth <= 900;
   st.overview = fit(boundsOf(st.cities.flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
   for (const c of st.cities) {
-    const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: sheet.offsetHeight + 24, left: 60});
+    const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: restSheetHeight() + 24, left: 60});
     const extra = Math.max(CLICK_IN_ZOOM_IN + (CITY_CLICK_IN_EXTRA[c.id] ?? 0), st.overview.zoom + MIN_CLICK_IN - cam.zoom);
     c.camera = zoomInAround(cam, c.center, extra);
   }
@@ -128,7 +131,7 @@ function refit() {
 function focusPoint() {
   if (!st.selected) return map.getCenter();
   const {clientWidth: w, clientHeight: h} = map.getContainer();
-  return map.unproject([w / 2, (cityTopInset() + h - sheet.offsetHeight) / 2]);
+  return map.unproject([w / 2, (cityTopInset() + h - restSheetHeight()) / 2]);
 }
 
 function placeOverlays() {
@@ -194,6 +197,7 @@ function select(city) {
   paintCities();
   $("shName").textContent = city.name;
   fillPhotos(city);
+  expandSheet(false);
   sheet.inert = false;
   sheet.classList.add("open");
   $("shName").focus({preventScroll: true});
@@ -208,10 +212,54 @@ function back() {
   showPin(null);
   const focusInSheet = sheet.contains(document.activeElement);
   sheet.classList.remove("open");
+  expandSheet(false);
   sheet.inert = true;
   if (focusInSheet) place.focus({preventScroll: true});
   map.flyTo(st.overview);
 }
+
+const grip = $("shGrip");
+function expandSheet(full) {
+  sheet.classList.toggle("full", full);
+  grip.setAttribute("aria-expanded", String(full));
+}
+const toggleSheet = () => expandSheet(!sheet.classList.contains("full"));
+
+let drag = null;
+grip.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  grip.setPointerCapture(e.pointerId);
+  drag = {y: e.clientY, height: sheet.offsetHeight, moved: false};
+});
+grip.addEventListener("pointermove", e => {
+  if (!drag || Math.abs(e.clientY - drag.y) < 4 && !drag.moved) return;
+  drag.moved = true;
+  stage.classList.add("dragging");
+  const height = clamp(drag.height + drag.y - e.clientY, 0, fullSheetHeight());
+  stage.style.setProperty("--sheet-h", `${height}px`);
+});
+function endDrag() {
+  drag = null;
+  stage.classList.remove("dragging");
+  stage.style.removeProperty("--sheet-h");
+}
+grip.addEventListener("pointerup", () => {
+  if (!drag) return;
+  const {moved} = drag, height = sheet.offsetHeight;
+  endDrag();
+  if (!moved) return toggleSheet();
+  const stops = [["closed", 0], ["rest", restSheetHeight()], ["full", fullSheetHeight()]];
+  const [nearest] = stops.reduce((a, b) => Math.abs(b[1] - height) < Math.abs(a[1] - height) ? b : a);
+  if (nearest === "closed") back();
+  else expandSheet(nearest === "full");
+});
+grip.addEventListener("pointercancel", endDrag);
+grip.addEventListener("click", e => { if (e.detail === 0) toggleSheet(); });
+grip.addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  expandSheet(e.key === "ArrowUp");
+});
 
 function link(text, href) {
   if (!/^https:\/\//.test(href)) return document.createTextNode(text);
