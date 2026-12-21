@@ -198,12 +198,10 @@ function back() {
   map.flyTo(st.overview);
 }
 
-const safeUrl = u => (u && /^https:\/\//.test(u) ? u : null);
 function link(text, href) {
-  const url = safeUrl(href);
-  if (!url) return document.createTextNode(text);
+  if (!href || !/^https:\/\//.test(href)) return document.createTextNode(text);
   const a = el("a", null, text);
-  a.href = url;
+  a.href = href;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   return a;
@@ -212,7 +210,8 @@ function link(text, href) {
 function photoCard(p) {
   const fig = el("figure", "photo");
   const frame = link("", p.photoUrl);
-  const holder = frame instanceof HTMLAnchorElement ? frame : el("span");
+  const linked = frame instanceof HTMLAnchorElement;
+  const holder = linked ? frame : el("span");
   holder.classList.add("frame");
   holder.style.background = p.color || "";
   const img = el("img");
@@ -223,7 +222,7 @@ function photoCard(p) {
   img.width = 400;
   img.height = Math.round(400 * p.height / p.width);
   holder.append(img);
-  if (holder instanceof HTMLAnchorElement) holder.setAttribute("aria-label", `${img.alt}. Open the photo page on Unsplash.`);
+  if (linked) holder.setAttribute("aria-label", `${img.alt}. Open the photo page on Unsplash.`);
 
   const cap = el("figcaption");
   const title = el("span", "cap");
@@ -255,8 +254,9 @@ let pinned = null;
 function showPin(photo) {
   pinned = photo;
   pin.hidden = !photo;
-  pin.classList.toggle("approx", !!photo && photo.approximate);
-  $("warn").hidden = !(photo && photo.approximate);
+  const approx = !!photo?.approximate;
+  pin.classList.toggle("approx", approx);
+  $("warn").hidden = !approx;
   placePin();
 }
 function placePin() {
