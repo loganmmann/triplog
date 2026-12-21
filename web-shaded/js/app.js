@@ -27,6 +27,8 @@ const JAPAN_MIN_ZOOM = 4;
 const MAX_ZOOM = 17;
 const OVERVIEW_TITLE = "Japan";
 const MIN_CLICK_IN = 0.5;
+const CLICK_IN_ZOOM_IN = 0.75;
+const CITY_CLICK_IN_EXTRA = {kyoto: 1.25};
 
 const TIMES = [["all", "All day", "t-all"], ["daylight", "Daylight", "t-day"], ["golden_hour", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
@@ -79,6 +81,12 @@ function cityRecord(city, boundaries) {
   return {...city, boundary: feature.geometry, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
 }
 
+function zoomInAround(camera, anchor, extra) {
+  const a = maplibregl.MercatorCoordinate.fromLngLat(anchor), c = maplibregl.MercatorCoordinate.fromLngLat(camera.center), k = 2 ** -extra;
+  const center = new maplibregl.MercatorCoordinate(a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k).toLngLat();
+  return {center, zoom: camera.zoom + extra};
+}
+
 const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
 const cityTopInset = () => innerWidth <= 900 ? 120 : 150;
 function fitCameras() {
@@ -86,7 +94,8 @@ function fitCameras() {
   st.overview = fit(boundsOf(st.cities.flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
   for (const c of st.cities) {
     const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: sheet.offsetHeight + 24, left: 60});
-    c.camera = {center: cam.center, zoom: Math.max(cam.zoom, st.overview.zoom + MIN_CLICK_IN)};
+    const extra = Math.max(CLICK_IN_ZOOM_IN + (CITY_CLICK_IN_EXTRA[c.id] ?? 0), st.overview.zoom + MIN_CLICK_IN - cam.zoom);
+    c.camera = zoomInAround(cam, c.center, extra);
   }
 }
 
