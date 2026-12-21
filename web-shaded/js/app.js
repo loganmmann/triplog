@@ -199,7 +199,7 @@ function back() {
 }
 
 function link(text, href) {
-  if (!href || !/^https:\/\//.test(href)) return document.createTextNode(text);
+  if (!/^https:\/\//.test(href)) return document.createTextNode(text);
   const a = el("a", null, text);
   a.href = href;
   a.target = "_blank";
