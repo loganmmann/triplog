@@ -40,7 +40,6 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 #labels{position:absolute;inset:0;pointer-events:none}
 .lab{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;transition:opacity .25s;text-shadow:0 0 4px var(--ground),0 0 4px var(--ground),0 0 6px var(--ground)}
 .lab b{display:block;font:600 24px/1.1 var(--serif);letter-spacing:-.01em}
-.lab span{display:block;font:500 12.5px/1.3 var(--sans);color:var(--ink-2);letter-spacing:.06em}
 .lab.hot b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
 .lab.off{opacity:0}
 

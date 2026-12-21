@@ -74,9 +74,7 @@ function cityRecord(city, boundaries) {
   const {part_is_far_island: far} = feature.properties;
   const near = feature.geometry.coordinates.filter((_, i) => !far[i]);
   const label = el("div", "lab");
-  const ja = el("span", null, city.nameJa);
-  ja.lang = "ja";
-  label.append(el("b", null, city.name), ja);
+  label.append(el("b", null, city.name));
   $("labels").append(label);
   return {...city, boundary: feature.geometry, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
 }
