@@ -1,3 +1,5 @@
+import {contains} from "./geo.js";
+
 export const PALETTE = [
   {name: "Raspberry", hex: "#e0457b"},
   {name: "Coral", hex: "#f2664f"},
@@ -24,7 +26,7 @@ export function colorForNewCity(boundary, features, assigned) {
     .filter(f => bordersNear(boundary, f.geometry))
     .map(f => assigned[f.properties.city_id])
     .filter(Boolean);
-  const start = Math.max(-1, ...Object.values(assigned).map(hex => PALETTE.findIndex(p => p.hex === hex))) + 1;
+  const start = cycleStart(assigned);
   for (let i = 0; i < PALETTE.length; i++) {
     const {hex} = PALETTE[(start + i) % PALETTE.length];
     if (neighborColors.every(neighbor => deltaE(hex, neighbor) >= SIMILAR_DELTA_E)) return hex;
@@ -32,11 +34,24 @@ export function colorForNewCity(boundary, features, assigned) {
   throw new Error("Every palette color matches or looks too much like a neighboring city's color.");
 }
 
+const paletteIndex = hex => PALETTE.findIndex(p => p.hex === hex);
+
+function cycleStart(assigned) {
+  let cursor = Math.max(-1, ...Object.keys(CITY_COLORS).filter(id => id in assigned).map(id => paletteIndex(assigned[id])));
+  for (const [id, hex] of Object.entries(assigned)) if (!(id in CITY_COLORS)) cursor = paletteIndex(hex);
+  return cursor + 1;
+}
+
 const rings = geometry => geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
-const bordersNear = (a, b) => rings(a).some(ringA => rings(b).some(ringB => ringsNear(ringA, ringB)));
-const ringsNear = (a, b) => boxesNear(box(a), box(b)) && (verticesNear(a, b) || verticesNear(b, a));
-const verticesNear = (points, ring) =>
-  points.some(p => ring.some((end, i) => i > 0 && segmentDistance(p, ring[i - 1], end) <= NEIGHBOR_DEGREES));
+const bordersNear = (a, b) =>
+  rings(a).some(ringA => rings(b).some(ringB => ringsNear(ringA, ringB))) || inside(a, b) || inside(b, a);
+const inside = (a, b) => boxesNear(box(rings(a).flat()), box(rings(b).flat())) && rings(a).some(ring => contains(b, ring[0]));
+const segments = ring => ring.slice(1).map((end, i) => [ring[i], end]);
+function ringsNear(a, b) {
+  if (!boxesNear(box(a), box(b))) return false;
+  const segmentsB = segments(b);
+  return segments(a).some(s => segmentsB.some(t => segmentGap(s, t) <= NEIGHBOR_DEGREES));
+}
 
 function box(ring) {
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
@@ -51,6 +66,12 @@ function segmentDistance([x, y], [ax, ay], [bx, by]) {
   const t = lengthSq ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / lengthSq)) : 0;
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
+
+function segmentGap([p, q], [r, s]) {
+  if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return 0;
+  return Math.min(segmentDistance(p, r, s), segmentDistance(q, r, s), segmentDistance(r, p, q), segmentDistance(s, p, q));
+}
+const side = ([ax, ay], [bx, by], [cx, cy]) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const overLand = hex => rgb(hex).map((c, i) => FILL_OPACITY * c + (1 - FILL_OPACITY) * LAND[i]);

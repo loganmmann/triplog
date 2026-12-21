@@ -76,3 +76,49 @@ def test_a_city_whose_neighbors_use_every_color_raises_an_error():
     neighbors = [feature(name, square(0, 0)) for name, _ in PALETTE]
     call = new_city_call(square(1, 0), neighbors, HEX)
     assert node(f"(() => {{ try {{ {call}; return null; }} catch (error) {{ return error.constructor.name; }} }})()") == "Error"
+
+
+def color_cities_in_turn(count, features, assigned):
+    names = []
+    for k in range(count):
+        boundary = square(100 + 10 * k, 50)
+        hex_color = color_for_new_city(boundary, features, assigned)
+        assigned = assigned | {f"new{k}": hex_color}
+        features = features + [feature(f"new{k}", boundary)]
+        names.append(next(name for name, value in PALETTE if value == hex_color))
+    return names
+
+
+def test_isolated_new_cities_continue_the_cycle_across_the_wrap():
+    names = color_cities_in_turn(6, CURRENT_CITIES, CURRENT)
+    assert names == ["Orchid", "Magenta", "Raspberry", "Coral", "Tangerine", "Marigold"]
+
+
+def test_the_cycle_continues_from_a_city_that_skipped_past_magenta():
+    assigned = CURRENT | {"nara": HEX["Orchid"], "kobe": HEX["Raspberry"]}
+    assert color_for_new_city(square(40, 40), CURRENT_CITIES, assigned) == HEX["Coral"]
+
+
+def test_with_no_colored_cities_the_cycle_starts_at_raspberry():
+    assert color_for_new_city(square(0, 0), [], {}) == HEX["Raspberry"]
+
+
+OUTER = square(0, 0)
+SECOND_PART = square(5, 0)
+OUTER_WITH_HOLE = {"type": "Polygon", "coordinates": OUTER["coordinates"] + [[[0.2, 0.2], [0.2, 0.8], [0.8, 0.8], [0.8, 0.2], [0.2, 0.2]]]}
+
+
+@pytest.mark.parametrize(("raspberry_city", "new_city"), [
+    (OUTER, square(0.4, 0.4, 0.1)),
+    ({"type": "MultiPolygon", "coordinates": [OUTER["coordinates"], SECOND_PART["coordinates"]]}, square(5.4, 0.4, 0.1)),
+    (square(0.4, 0.4, 0.1), OUTER),
+    ({"type": "Polygon", "coordinates": [[[0, 0.5], [1, 0.5], [1, 0.52], [0, 0.52], [0, 0.5]]]},
+     {"type": "Polygon", "coordinates": [[[0.5, 0], [0.52, 0], [0.52, 1], [0.5, 1], [0.5, 0]]]}),
+], ids=["enclosed", "enclosed-in-multipolygon-part", "enclosing", "crossing"])
+def test_a_city_overlapping_a_raspberry_city_skips_coral(raspberry_city, new_city):
+    assert color_for_new_city(new_city, [feature("tokyo", raspberry_city)], {"tokyo": HEX["Raspberry"]}) == HEX["Tangerine"]
+
+
+def test_a_city_inside_a_hole_away_from_its_edge_is_not_a_neighbor():
+    tokyo = [feature("tokyo", OUTER_WITH_HOLE)]
+    assert color_for_new_city(square(0.45, 0.45, 0.1), tokyo, {"tokyo": HEX["Raspberry"]}) == HEX["Coral"]
