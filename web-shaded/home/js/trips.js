@@ -11,7 +11,7 @@ function parseTrip(trip, i) {
 }
 
 export async function loadTrips(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, {cache: "no-cache"});
   if (!res.ok) throw new Error(`HTTP ${res.status}.`);
   const trips = await res.json();
   if (!Array.isArray(trips)) throw new Error("The file must hold a list of trips.");
