@@ -4,6 +4,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
+
 SHADED = Path(__file__).resolve().parents[1] / "web-shaded"
 HOME = SHADED / "home"
 MAP_PAGE = SHADED / "index.html"
@@ -129,3 +131,21 @@ def test_map_data_paths_are_relative_to_web_shaded_and_generated_by_the_export_s
     if data_dir.is_dir():
         for path in paths:
             assert (SHADED / path).is_file(), path
+
+
+def sidebar_href(label):
+    page = MAP_PAGE.read_text(encoding="utf-8")
+    match = re.search(rf'<a\b[^>]*href="([^"]+)"[^>]*>\s*{label}\s*</a>', page)
+    assert match, f"{label} link not found"
+    return match.group(1)
+
+
+@pytest.mark.parametrize("label", ["LOGAN MANN", "My Work"])
+def test_map_sidebar_links_go_to_the_home_page(label):
+    url = sidebar_href(label)
+    assert is_relative(url)
+    assert target(MAP_PAGE, url) == (HOME / "index.html").resolve()
+
+
+def test_my_work_is_a_link_inside_the_heading():
+    assert re.search(r'<h2 class="rank"><a href="home/index.html">My Work</a></h2>', MAP_PAGE.read_text(encoding="utf-8"))

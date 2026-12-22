@@ -17,6 +17,8 @@ You can also serve the repository root. Then the home page is at `/web-shaded/ho
 
 The "Start planning" button goes to `../index.html`, which is the map at `web-shaded/index.html`.
 
+On the map page, "LOGAN MANN" and "My Work" in the sidebar link back to the home page with `home/index.html`. The embedded map hides its sidebar, so the band is not affected.
+
 ## Map band
 
 The band shows the real map in an iframe at `../index.html?embed`. In embed mode the map hides its sidebar, title and sheet. The iframe ignores the mouse and keyboard, so scrolling over the band scrolls the page. The map fades in once its canvas exists.
@@ -24,6 +26,10 @@ The band shows the real map in an iframe at `../index.html?embed`. In embed mode
 ## Theme
 
 The toggle in the top right switches between light and dark. It is a button with `role="switch"` and `aria-checked`, so the mouse, Space and Enter all work. The choice is saved in `localStorage` under `triplog-theme`. With no saved choice, the page follows the system setting (`prefers-color-scheme`) and falls back to light.
+
+## Sidebar highlight
+
+`js/sidebar.js` marks "Trip Log" or "My Work" in the sidebar with the `here` class and `aria-current`. The choice is `viewingTrips`, a small function of the My Trips position, the window height, the scroll position and the page height. "My Work" shows when the top of My Trips is above halfway down the window (at most 450 px), or when the page is scrolled to the bottom. `tests/test_home_sidebar.py` checks it.
 
 ## Dark band caveat
 
@@ -45,4 +51,4 @@ The script reads `data/triplog.duckdb` and copies the boundary file. Use `--db`,
 
 ## Tests
 
-`tests/test_home_page.py` checks that the links and assets resolve. `tests/test_home_trips.py` checks `trips.json` and the photos. `tests/test_home_columns.py` checks the column order.
+`tests/test_home_page.py` checks that the links and assets resolve. `tests/test_home_trips.py` checks `trips.json` and the photos. `tests/test_home_columns.py` checks the column order. `tests/test_home_sidebar.py` checks the sidebar highlight rule.

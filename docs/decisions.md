@@ -37,6 +37,10 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
     - The trips data is in `web-shaded/home/trips/trips.json`, with the photos in `web-shaded/home/trips/photos/`. The trip count comes from the file.
     - The My Trips columns are round robin in file order. On wide windows (1180 px and wider) there are three columns: the first trip goes in the left column, the second in the middle, the third in the right, and the fourth starts again on the left. From 600 px there are two columns and below 600 px there is one, in the same file order.
     - Serve with `cd web-shaded && python3 -m http.server 8000`. The home page is at `http://localhost:8000/home/` and the map is at `http://localhost:8000/`. Serving the repository root also works, with the home page at `/web-shaded/home/`.
+20. **On the map page, "LOGAN MANN" and "My Work" go back to the home page.** Decided on 2026-12-22. Both link to `home/index.html`, a relative link like "Start planning", so it works with `web-shaded` or the repository root as the server root. "My Work" is now a link inside its `<h2>`, so it keeps its look and the keyboard can reach it. The other sidebar links are unchanged.
+21. **The home page sidebar highlights the section in view.** Decided on 2026-12-22. "Trip Log" is highlighted at the top. "My Work" is highlighted once the top of My Trips reaches halfway down the window (never lower than 450 px), and also when the page is scrolled to the very bottom, so a short page still ends on "My Work". Only one item is highlighted, and `aria-current` moves with it.
+    - It is one rule, worked out from the scroll position each time, with no second line to disagree with it, so it cannot flicker at the boundary. Halfway is where the My Trips heading and the first cards are on screen and the map band is leaving. The 450 px limit keeps a very tall window from showing "My Work" at the top of the page.
+    - The page rechecks on scroll, on resize and when the page height changes (trips loading or failing to load), so a restored scroll position after a reload, keyboard focus scrolling and a short page all give the right item.
 
 ## Open
 
