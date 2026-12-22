@@ -100,6 +100,7 @@ function zoomInAround(camera, anchor, extra) {
   return {center, zoom: camera.zoom + extra};
 }
 
+const embedded = document.documentElement.classList.contains("embed");
 const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
 const cssNumber = (element, name) => parseFloat(getComputedStyle(element).getPropertyValue(name));
 const cityTopInset = () => cssNumber(stage, "--top-inset");
@@ -107,7 +108,7 @@ const restSheetHeight = () => stage.clientHeight * cssNumber(document.documentEl
 const fullSheetHeight = () => stage.clientHeight - cityTopInset();
 function fitCameras() {
   const small = innerWidth <= 900;
-  st.overview = fit(boundsOf(drawnCities().flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
+  st.overview = fit(boundsOf(drawnCities().flatMap(c => c.frameBounds)), {top: embedded ? 40 : small ? 130 : 170, right: 40, bottom: 40, left: 40});
   for (const c of drawnCities()) {
     const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: restSheetHeight() + 24, left: 60});
     const extra = Math.max(CLICK_IN_ZOOM_IN + (CITY_CLICK_IN_EXTRA[c.id] ?? 0), st.overview.zoom + MIN_CLICK_IN - cam.zoom);
