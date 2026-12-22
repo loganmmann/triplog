@@ -1,0 +1,65 @@
+[
+  {
+    "photo": "japan.jpg",
+    "title": "Japan",
+    "tagline": "Temples and city lights",
+    "description": "Wandering Kyoto temples and neon streets in Tokyo and Osaka.",
+    "shape": "4/3"
+  },
+  {
+    "photo": "indonesia.jpg",
+    "title": "Indonesia",
+    "tagline": "Rice terraces and jungle mornings",
+    "description": "Bali rice terraces, palms and misty jungle hills at first light.",
+    "shape": "3/2"
+  },
+  {
+    "photo": "hawaii.jpg",
+    "title": "Hawaii",
+    "tagline": "Nā Pali cliffs and surf",
+    "description": "Hiking and flying the Nā Pali Coast, with sea cliffs, waterfalls, and turquoise coves.",
+    "shape": "1/1"
+  },
+  {
+    "photo": "eclipse.jpg",
+    "title": "2024 Solar Eclipse",
+    "tagline": "Totality at midday",
+    "description": "Chasing the path of totality for a few minutes of midday darkness.",
+    "shape": "4/5"
+  },
+  {
+    "photo": "san-diego.jpg",
+    "title": "San Diego",
+    "tagline": "Clifftop coves and palms",
+    "description": "Clifftop coves, palm-lined shores and late-summer Pacific light.",
+    "shape": "4/3"
+  },
+  {
+    "photo": "death-valley.jpg",
+    "title": "Death Valley",
+    "tagline": "Salt flats and dunes",
+    "description": "Salt flats, rolling dunes and desert mountains under a huge sky.",
+    "shape": "3/2"
+  },
+  {
+    "photo": "nyc.jpg",
+    "title": "NYC",
+    "tagline": "Skyline at dusk",
+    "description": "The skyline at dusk, bridges and winter streets across the city.",
+    "shape": "1/1"
+  },
+  {
+    "photo": "arizona.jpg",
+    "title": "Arizona",
+    "tagline": "Red rock buttes and open roads",
+    "description": "Red rock buttes and long desert roads at golden hour.",
+    "shape": "4/3"
+  },
+  {
+    "photo": "paris.jpg",
+    "title": "Paris",
+    "tagline": "The Seine at dusk",
+    "description": "Spring walks along the Seine and the tower glowing at dusk.",
+    "shape": "3/2"
+  }
+]
