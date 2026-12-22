@@ -33,7 +33,9 @@ Every field except `shape` must have text. Do not add dates.
 
 ## Where a trip shows up
 
-The cards fill the three columns in file order. The first trip goes in the left column, the second in the middle column, and the third in the right column. The fourth trip starts the next row in the left column, and so on. A trip added at the end of the nine placeholders lands in the left column.
+On wide windows (1180 px and wider) the cards fill three columns in file order. The first trip goes in the left column, the second in the middle column, and the third in the right column. The fourth trip starts the next row in the left column, and so on. A trip added at the end of the nine placeholders lands in the left column.
+
+On narrower windows the cards use two columns, and below 600 px one column, in the same file order. With two columns, the first trip goes in the left column, the second in the right, and the third starts again on the left.
 
 The trip count above the cards comes from the number of entries in the file.
 
