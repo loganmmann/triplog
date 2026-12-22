@@ -1,10 +1,12 @@
 export const TRIPS_HASH = "#my-trips";
 export const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"];
 
+export const BAR_HEIGHT = 72;
+
 const SETTLE_MS = 600;
 
-export function landingGap({tripsTop, scrollY, maxScroll}) {
-  const target = Math.min(Math.max(scrollY + tripsTop, 0), maxScroll);
+export function landingGap({tripsTop, scrollY, maxScroll, offset = 0}) {
+  const target = Math.min(Math.max(scrollY + tripsTop - offset, 0), maxScroll);
   return target - scrollY;
 }
 
@@ -12,15 +14,15 @@ export function wantsLanding(hash, navigationType) {
   return hash === TRIPS_HASH && navigationType === "navigate";
 }
 
-export function armEarlyClick(link, input = window) {
-  let armed = false;
-  link.addEventListener("click", () => {
-    armed = true;
+export function trackLandingIntent({targets, initial = null, input = window}) {
+  let intent = initial;
+  for (const [link, section] of targets) link.addEventListener("click", () => {
+    intent = section;
   });
   for (const type of USER_INPUT) input.addEventListener(type, () => {
-    armed = false;
+    intent = null;
   }, {passive: true});
-  return () => armed;
+  return () => intent;
 }
 
 export function holdLanding(section) {
@@ -30,6 +32,7 @@ export function holdLanding(section) {
       tripsTop: section.getBoundingClientRect().top,
       scrollY: window.scrollY,
       maxScroll: root.scrollHeight - root.clientHeight,
+      offset: BAR_HEIGHT,
     });
     if (Math.abs(gap) >= 1) window.scrollBy({top: gap, behavior: "instant"});
   };

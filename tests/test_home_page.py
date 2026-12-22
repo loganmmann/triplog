@@ -91,7 +91,7 @@ def test_home_page_modules_exist():
         seen.add(module)
         for url in IMPORT.findall(module.read_text(encoding="utf-8")):
             queue.append((module.parent / url).resolve())
-    assert {path.name for path in seen} >= {"home.js", "theme.js", "trips.js", "columns.js"}
+    assert {path.name for path in seen} >= {"home.js", "theme.js", "trips.js", "columns.js", "cover.js", "nav.js", "landing.js"}
 
 
 def test_trips_json_and_photos_exist():
@@ -152,11 +152,19 @@ def test_my_work_is_a_link_inside_the_heading():
     assert re.search(r'<h2 class="rank"><a href="home/index.html#my-trips">My Work</a></h2>', MAP_PAGE.read_text(encoding="utf-8"))
 
 
-def test_home_my_work_links_to_the_trips_section():
+def test_home_top_bar_links_reach_the_sections():
     page = (HOME / "index.html").read_text(encoding="utf-8")
-    assert re.search(r'<h2 class="rank"><a id="navWork" href="#my-trips">My Work</a></h2>', page)
+    assert re.search(r'<a id="navWork" href="#my-trips">My Work</a>', page)
+    assert re.search(r'<a id="navTrip" href="#trip-log">Trip Log</a>', page)
     assert re.search(r'<section class="trips" id="my-trips"', page)
-    assert page.count('id="my-trips"') == 1
+    assert re.search(r'<div class="hero" id="trip-log"', page)
+    assert page.count('id="my-trips"') == 1 and page.count('id="trip-log"') == 1
+
+
+def test_home_page_has_no_sidebar():
+    page = (HOME / "index.html").read_text(encoding="utf-8")
+    assert 'class="site"' not in page
+    assert not (HOME / "js" / "sidebar.js").exists()
 
 
 def test_smooth_scrolling_is_off_for_reduced_motion():

@@ -20,30 +20,39 @@
 <script type="module" src="js/home.js"></script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<symbol id="insta" viewBox="0 0 18 18"><rect x="2.2" y="2.2" width="13.6" height="13.6" rx="3.6"/><circle cx="9" cy="9" r="3.2"/><path d="M12.9 5.1h.01"/></symbol>
-<symbol id="mail" viewBox="0 0 18 18"><rect x="2" y="3.8" width="14" height="10.4" rx="1"/><path d="m2.5 4.8 6.5 5 6.5-5"/></symbol>
-</defs></svg>
-
-<header class="site">
-  <a class="name" href="#">LOGAN MANN</a>
-  <a class="rank here" id="navTop" href="#" aria-current="page">Trip Log</a>
+<header class="topbar" id="topbar">
+  <a class="nm" href="#">LOGAN MANN</a>
+  <a class="tl" id="navCover" href="#" aria-current="page">Travel Photography</a>
   <nav aria-label="Site">
-    <h2 class="rank"><a id="navWork" href="#my-trips">My Work</a></h2>
-    <ul><li><a href="#">Indonesia</a></li><li><a href="#">Hawaii</a></li><li><a href="#">Death Valley</a></li><li><a href="#">2024 Solar Eclipse</a></li><li><a href="#">San Diego</a></li><li><a href="#">NYC</a></li><li><a href="#">Paris</a></li><li><a href="#">Arizona</a></li></ul>
-    <ul class="more"><li><a href="#">About</a></li><li><a href="#">Contact</a></li></ul>
-    <div class="soc"><a href="#" aria-label="Instagram"><svg class="i"><use href="#insta"/></svg></a><a href="#" aria-label="Email"><svg class="i"><use href="#mail"/></svg></a></div>
+    <a id="navWork" href="#my-trips">My Work</a>
+    <a id="navTrip" href="#trip-log">Trip Log</a>
+    <a class="extra" href="#">About</a>
+    <a class="extra" href="#">Contact</a>
+    <button class="theme" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark mode" title="Light or dark mode">
+      <span class="sun"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></span>
+      <span class="moon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z"/></svg></span>
+    </button>
   </nav>
+  <i class="ind" aria-hidden="true"></i>
 </header>
 
-<main class="page">
-  <button class="theme" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark mode" title="Light or dark mode">
-    <span class="sun"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></span>
-    <span class="moon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z"/></svg></span>
-  </button>
+<section class="cover" id="cover" aria-label="Featured photos">
+  <div class="track"></div>
+  <button class="arr l" type="button" aria-label="Previous photo" hidden></button>
+  <button class="arr r" type="button" aria-label="Next photo" hidden></button>
+  <span class="loc" hidden></span>
+  <span class="cue" aria-hidden="true">Scroll<i></i></span>
+  <div class="dots" role="group" aria-label="Choose a photo" hidden></div>
+</section>
 
-  <div class="hero">
-    <p class="eyebrow">Photography travels</p>
+<main class="page">
+  <section class="trips" id="my-trips" aria-labelledby="tripsTitle">
+    <div class="shead"><h2 id="tripsTitle">My Work</h2><span class="count num" id="count"></span></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <div class="hero" id="trip-log">
+    <p class="eyebrow">Travel Photography</p>
     <h1>Trip Log</h1>
     <p class="intro">Browse photos from places around the world to discover where to go and get inspired.</p>
   </div>
@@ -56,11 +65,6 @@
       <p>Browse real photos by city to get inspired, then plan the trip around the places you want to shoot.</p>
       <a class="btn-map" href="../index.html">Start planning <span aria-hidden="true">→</span></a>
     </div>
-  </section>
-
-  <section class="trips" id="my-trips" aria-labelledby="tripsTitle">
-    <div class="shead"><h2 id="tripsTitle">My Trips</h2><span class="count num" id="count"></span></div>
-    <div class="grid" id="grid"></div>
   </section>
 </main>
 </body>
