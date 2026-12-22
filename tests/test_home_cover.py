@@ -27,6 +27,13 @@ def parse(cases):
     return json.loads(result.stdout)
 
 
+def run_node(script):
+    if shutil.which("node") is None:
+        pytest.skip("node is not on PATH")
+    result = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
 def test_slides_json_is_a_list_of_slides():
     found = slides()
     assert isinstance(found, list) and found
@@ -74,3 +81,28 @@ def test_the_page_rejects_a_bad_file_with_a_clear_message():
         'Slide 1 needs text in "photo".',
         'Slide 1 has the position "centre". Use a position like "50% 40%".',
     ]
+
+
+def test_with_reduced_motion_the_label_is_visible_even_after_a_fade_was_started():
+    script = f"""
+import {{initCover}} from "{COVER_JS}";
+const stub = () => ({{style: {{}}, classList: {{toggle() {{}}}}, setAttribute() {{}}, removeAttribute() {{}}, replaceChildren() {{}}, addEventListener(type, fn) {{ this[type] = fn; }}}});
+const label = stub(), track = stub(), dots = stub(), left = stub(), right = stub();
+const cover = {{querySelector: sel => ({{".track": track, ".loc": label, ".dots": dots, ".arr.l": left, ".arr.r": right}})[sel], querySelectorAll: () => [left, right]}};
+const motion = {{matches: false}};
+globalThis.matchMedia = () => motion;
+globalThis.document = {{createElement: stub}};
+const timers = [];
+globalThis.setTimeout = fn => timers.push(fn);
+globalThis.clearTimeout = () => {{}};
+globalThis.setInterval = () => 0;
+globalThis.clearInterval = () => {{}};
+const slides = [["a", "One"], ["b", "Two"], ["c", "Three"]].map(([photo, location]) => ({{photo, location}}));
+initCover({{cover, slides, photosUrl: ""}});
+right.click();
+const fading = label.style.opacity;
+motion.matches = true;
+right.click();
+console.log(JSON.stringify([fading, label.style.opacity, label.textContent]));
+"""
+    assert run_node(script) == [0, 1, "Three"]

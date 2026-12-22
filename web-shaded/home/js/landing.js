@@ -14,15 +14,15 @@ export function wantsLanding(hash, navigationType) {
   return hash === TRIPS_HASH && navigationType === "navigate";
 }
 
-export function armEarlyClick(link, input = window) {
-  let armed = false;
-  link.addEventListener("click", () => {
-    armed = true;
+export function trackLandingIntent({targets, initial = null, input = window}) {
+  let intent = initial;
+  for (const [link, section] of targets) link.addEventListener("click", () => {
+    intent = section;
   });
   for (const type of USER_INPUT) input.addEventListener(type, () => {
-    armed = false;
+    intent = null;
   }, {passive: true});
-  return () => armed;
+  return () => intent;
 }
 
 export function holdLanding(section) {

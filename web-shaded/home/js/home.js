@@ -1,6 +1,6 @@
 import {columns} from "./columns.js";
 import {initCover, loadSlides} from "./cover.js";
-import {armEarlyClick, holdLanding, wantsLanding} from "./landing.js";
+import {holdLanding, trackLandingIntent, wantsLanding} from "./landing.js";
 import {initNav} from "./nav.js";
 import {initThemeToggle} from "./theme.js";
 import {loadTrips} from "./trips.js";
@@ -80,12 +80,16 @@ const nav = initNav({
 });
 const landing = wantsLanding(location.hash, performance.getEntriesByType("navigation")[0]?.type);
 if (landing) nav.pin("work");
-const clickedBeforeLoad = armEarlyClick($("navWork"));
+const landingTarget = trackLandingIntent({
+  targets: [[$("navWork"), tripsSection], [$("navTrip"), $("trip-log")]],
+  initial: landing ? tripsSection : null,
+});
 showCover();
 showMapWhenReady(document.querySelector(".band iframe"));
 showTrips().catch(err => {
   $("grid").replaceChildren(el("p", "note", "The trips could not be loaded. Reload the page to try again."));
   console.error(`Trip Log could not load ${TRIPS_URL}. ${err.message}`);
 }).finally(() => {
-  if (landing || clickedBeforeLoad()) holdLanding(tripsSection);
+  const target = landingTarget();
+  if (target) holdLanding(target);
 });

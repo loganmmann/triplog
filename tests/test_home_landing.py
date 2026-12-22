@@ -61,21 +61,28 @@ def test_only_a_fresh_visit_with_the_trips_hash_lands_on_the_trips():
     assert call("wantsLanding", cases) == [True, False, False, False, False, False]
 
 
-def test_a_click_on_the_link_before_the_trips_load_still_lands_unless_the_user_then_scrolls():
+def test_the_landing_target_is_the_last_link_clicked_unless_the_user_then_scrolls_or_presses_a_key():
     script = f"""
-import {{armEarlyClick}} from "{LANDING_JS}";
-const run = events => {{
-  const link = new EventTarget(), input = new EventTarget();
-  const armed = armEarlyClick(link, input);
-  for (const [target, type] of events) (target === "link" ? link : input).dispatchEvent(new Event(type));
-  return armed();
+import {{trackLandingIntent}} from "{LANDING_JS}";
+const run = (events, initial = null) => {{
+  const work = new EventTarget(), trip = new EventTarget(), input = new EventTarget();
+  const target = trackLandingIntent({{targets: [[work, "work"], [trip, "trip"]], initial, input}});
+  const links = {{work, trip}};
+  for (const [name, type] of events) (links[name] ?? input).dispatchEvent(new Event(type));
+  return target();
 }};
 console.log(JSON.stringify([
   run([]),
-  run([["input", "pointerdown"], ["link", "click"]]),
-  run([["input", "keydown"], ["link", "click"]]),
-  run([["input", "pointerdown"], ["link", "click"], ["input", "wheel"]]),
-  run([["link", "click"], ["input", "wheel"], ["input", "pointerdown"], ["link", "click"]]),
+  run([["work", "click"]]),
+  run([["trip", "click"]]),
+  run([["input", "pointerdown"], ["trip", "click"]]),
+  run([["input", "keydown"], ["work", "click"]]),
+  run([["work", "click"], ["input", "wheel"]]),
+  run([["work", "click"], ["input", "wheel"], ["input", "pointerdown"], ["trip", "click"]]),
+  run([], "work"),
+  run([["input", "wheel"]], "work"),
+  run([["input", "touchstart"]], "work"),
+  run([["input", "pointerdown"], ["trip", "click"]], "work"),
 ]));
 """
-    assert run_node(script) == [False, True, True, False, True]
+    assert run_node(script) == [None, "work", "trip", "trip", "work", None, "trip", "work", None, None, "trip"]

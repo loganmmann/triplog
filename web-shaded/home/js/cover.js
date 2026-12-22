@@ -71,6 +71,7 @@ export function initCover({cover, slides, photosUrl}) {
     if (!fade) return;
     if (reduced.matches) {
       label.textContent = slides[index].location;
+      label.style.opacity = 1;
       return;
     }
     label.style.opacity = 0;

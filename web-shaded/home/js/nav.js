@@ -89,19 +89,20 @@ export function initNav({bar, links, cover, gallery, hero}) {
   };
   const scrollToTop = top => window.scrollTo({top, behavior: reduced.matches ? "instant" : "smooth"});
   const topOf = el => el.getBoundingClientRect().top + window.scrollY - BAR_HEIGHT;
-  const wire = (key, target) => links[key].addEventListener("click", event => {
+  const startTabbingAt = section => {
+    section.tabIndex = -1;
+    section.focus({preventScroll: true});
+  };
+  const wire = (link, key, section, top) => link.addEventListener("click", event => {
     event.preventDefault();
     pin(key);
-    scrollToTop(target());
+    scrollToTop(top());
+    startTabbingAt(section);
   });
-  wire("cover", () => 0);
-  wire("work", () => topOf(gallery));
-  wire("trip", () => topOf(hero));
-  bar.querySelector(".nm").addEventListener("click", event => {
-    event.preventDefault();
-    pin("cover");
-    scrollToTop(0);
-  });
+  wire(links.cover, "cover", cover, () => 0);
+  wire(links.work, "work", gallery, () => topOf(gallery));
+  wire(links.trip, "trip", hero, () => topOf(hero));
+  wire(bar.querySelector(".nm"), "cover", cover, () => 0);
 
   addEventListener("scroll", onScroll, {passive: true});
   addEventListener("resize", schedule);

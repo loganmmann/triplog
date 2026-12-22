@@ -8,9 +8,11 @@
   color-scheme:light;
 }
 *{box-sizing:border-box;margin:0}
+html{scroll-padding-top:72px}
 body{min-height:100vh;background:var(--sheet);color:var(--ink);font:400 14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
 :focus{outline:none}
 :focus-visible{outline:2.5px solid var(--ink);outline-offset:2px}
+[tabindex="-1"]:focus-visible{outline:none}
 ::selection{background:var(--celadon);color:#10201f}
 .num{font-variant-numeric:tabular-nums lining-nums}
 svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
@@ -70,7 +72,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .cover .arr:hover,.cover .arr:focus-visible{opacity:1}
 .arr:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:4px}
 
-.hero{padding:88px var(--pad) 0;scroll-margin-top:72px}
+.hero{padding:88px var(--pad) 0}
 .eyebrow{font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
 .hero h1{font:500 88px/1 var(--serif);letter-spacing:-.025em;margin-top:12px}
 .intro{margin-top:18px;font-size:17px;color:var(--ink-2);max-width:560px}
@@ -88,7 +90,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .btn-map:hover{background:var(--ink-hover)}
 .btn-map:hover span{transform:translateX(3px)}
 
-.trips{padding:80px var(--pad) 24px;scroll-margin-top:72px}
+.trips{padding:80px var(--pad) 24px}
 .shead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:36px}
 .shead h2{font:500 40px/1 var(--serif);letter-spacing:-.015em}
 .shead .count{font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-2)}
