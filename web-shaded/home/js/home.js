@@ -1,11 +1,14 @@
 import {columns} from "./columns.js";
+import {initCover, loadSlides} from "./cover.js";
 import {armEarlyClick, holdLanding, wantsLanding} from "./landing.js";
-import {initSidebar} from "./sidebar.js";
+import {initNav} from "./nav.js";
 import {initThemeToggle} from "./theme.js";
 import {loadTrips} from "./trips.js";
 
 const TRIPS_URL = "trips/trips.json";
 const PHOTOS = "trips/photos/";
+const SLIDES_URL = "cover/slides.json";
+const COVER_PHOTOS = "cover/photos/";
 const LAYOUTS = [[matchMedia("(min-width: 1180px)"), 3], [matchMedia("(min-width: 600px)"), 2]];
 
 const $ = id => document.getElementById(id);
@@ -57,12 +60,28 @@ async function showTrips() {
   for (const [query] of LAYOUTS) query.addEventListener("change", () => layOut(cards));
 }
 
+async function showCover() {
+  const cover = $("cover");
+  try {
+    initCover({cover, slides: await loadSlides(SLIDES_URL), photosUrl: COVER_PHOTOS});
+  } catch (err) {
+    console.error(`Trip Log could not load ${SLIDES_URL}. ${err.message}`);
+  }
+}
+
 initThemeToggle($("theme"));
 const tripsSection = $("my-trips");
-const sidebar = initSidebar({top: $("navTop"), work: $("navWork"), trips: tripsSection});
+const nav = initNav({
+  bar: $("topbar"),
+  links: {cover: $("navCover"), work: $("navWork"), trip: $("navTrip")},
+  cover: $("cover"),
+  gallery: tripsSection,
+  hero: $("trip-log"),
+});
 const landing = wantsLanding(location.hash, performance.getEntriesByType("navigation")[0]?.type);
-if (landing) sidebar.pin();
+if (landing) nav.pin("work");
 const clickedBeforeLoad = armEarlyClick($("navWork"));
+showCover();
 showMapWhenReady(document.querySelector(".band iframe"));
 showTrips().catch(err => {
   $("grid").replaceChildren(el("p", "note", "The trips could not be loaded. Reload the page to try again."));

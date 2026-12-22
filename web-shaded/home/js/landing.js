@@ -1,10 +1,12 @@
 export const TRIPS_HASH = "#my-trips";
 export const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"];
 
+export const BAR_HEIGHT = 72;
+
 const SETTLE_MS = 600;
 
-export function landingGap({tripsTop, scrollY, maxScroll}) {
-  const target = Math.min(Math.max(scrollY + tripsTop, 0), maxScroll);
+export function landingGap({tripsTop, scrollY, maxScroll, offset = 0}) {
+  const target = Math.min(Math.max(scrollY + tripsTop - offset, 0), maxScroll);
   return target - scrollY;
 }
 
@@ -30,6 +32,7 @@ export function holdLanding(section) {
       tripsTop: section.getBoundingClientRect().top,
       scrollY: window.scrollY,
       maxScroll: root.scrollHeight - root.clientHeight,
+      offset: BAR_HEIGHT,
     });
     if (Math.abs(gap) >= 1) window.scrollBy({top: gap, behavior: "instant"});
   };
