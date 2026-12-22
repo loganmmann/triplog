@@ -1,4 +1,4 @@
-import {CITY_COLORS, FILL_OPACITY} from "./colors.js";
+import {CITY_COLORS, FILL_OPACITY, colorForNewCity} from "./colors.js";
 import {visiblePhotos} from "./filter.js";
 import {contains} from "./geo.js";
 
@@ -27,6 +27,8 @@ const JAPAN_MIN_ZOOM = 4;
 const MAX_ZOOM = 17;
 const OVERVIEW_TITLE = "Japan";
 const MIN_CLICK_IN = 0.5;
+const CLICK_IN_ZOOM_IN = 0.75;
+const CITY_CLICK_IN_EXTRA = {kyoto: 1.25};
 
 const TIMES = [["all", "All day", "t-all"], ["daylight", "Daylight", "t-day"], ["golden_hour", "Golden hour", "t-golden"], ["night", "Night", "t-night"]];
 const SUBJECTS = [["temples", "Temples & Shrines"], ["streets", "Streets"], ["nature", "Nature & Blossoms"], ["architecture", "Architecture"], ["people", "People"], ["food", "Food"]];
@@ -50,14 +52,14 @@ map.on("style.load", () => map.setProjection({type: "mercator"}));
 const mapLoaded = map.once("load");
 
 function shadeStops(city) {
-  const o = st.overview.zoom, z = city.camera.zoom;
+  const o = st.overview.zoom, z = city.shadeEnd;
   return z - 1 > o ? [[o, FILL_OPACITY], [z - 1, FILL_OPACITY / 3], [z, 0]] : [[o, FILL_OPACITY], [z, 0]];
 }
 const isShaded = (city, zoom) => zoom < shadeStops(city).at(-1)[0];
 const hovered = ["boolean", ["feature-state", "hover"], false];
 const byZoom = stops => ["interpolate", ["linear"], ["zoom"], ...stops.flat()];
 const fillOpacity = city => byZoom(shadeStops(city));
-const lineOpacity = city => byZoom(shadeStops(city).map(([zoom, opacity]) => [zoom, opacity / FILL_OPACITY]));
+const lineOpacity = city => city === st.selected ? 1 : byZoom(shadeStops(city).map(([zoom, opacity]) => [zoom, opacity / FILL_OPACITY]));
 const shadeLayer = city => `shade-${city.id}`;
 const outlineLayer = city => `outline-${city.id}`;
 const setState = (city, state) => map.setFeatureState({source: "cities", id: city.id}, state);
@@ -70,7 +72,7 @@ function boundsOf(points) {
 
 function cityRecord(city, boundaries) {
   const feature = boundaries.features.find(f => f.properties.city_id === city.id);
-  if (!feature) throw new Error(`data/city_boundaries.geojson has no boundary for ${city.name}.`);
+  if (!feature) return {...city, boundary: null, frameBounds: null, camera: null, label: null};
   const {part_is_far_island: far} = feature.properties;
   const near = feature.geometry.coordinates.filter((_, i) => !far[i]);
   const label = el("div", "lab");
@@ -79,22 +81,47 @@ function cityRecord(city, boundaries) {
   return {...city, boundary: feature.geometry, frameBounds: boundsOf(near.flatMap(polygon => polygon[0])), camera: null, label};
 }
 
+const drawnCities = () => st.cities.filter(c => c.boundary);
+
+function assignColors(boundaries) {
+  const assigned = {...CITY_COLORS};
+  const drawn = new Set(drawnCities().map(c => c.id));
+  for (const c of st.cities) {
+    if (c.id in assigned || !c.boundary) continue;
+    const others = boundaries.features.filter(f => f.properties.city_id !== c.id && drawn.has(f.properties.city_id) && f.properties.city_id in assigned);
+    assigned[c.id] = colorForNewCity(c.boundary, others, assigned);
+  }
+  return assigned;
+}
+
+function zoomInAround(camera, anchor, extra) {
+  const a = maplibregl.MercatorCoordinate.fromLngLat(anchor), c = maplibregl.MercatorCoordinate.fromLngLat(camera.center), k = 2 ** -extra;
+  const center = new maplibregl.MercatorCoordinate(a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k).toLngLat();
+  return {center, zoom: camera.zoom + extra};
+}
+
 const fit = (bounds, padding) => map.cameraForBounds(bounds, {padding}) ?? map.cameraForBounds(bounds);
-const cityTopInset = () => innerWidth <= 900 ? 120 : 150;
+const cssNumber = (element, name) => parseFloat(getComputedStyle(element).getPropertyValue(name));
+const cityTopInset = () => cssNumber(stage, "--top-inset");
+const restSheetHeight = () => stage.clientHeight * cssNumber(document.documentElement, "--sheet-h") / 100;
+const fullSheetHeight = () => stage.clientHeight - cityTopInset();
 function fitCameras() {
   const small = innerWidth <= 900;
-  st.overview = fit(boundsOf(st.cities.flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
-  for (const c of st.cities) {
-    const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: sheet.offsetHeight + 24, left: 60});
-    c.camera = {center: cam.center, zoom: Math.max(cam.zoom, st.overview.zoom + MIN_CLICK_IN)};
+  st.overview = fit(boundsOf(drawnCities().flatMap(c => c.frameBounds)), {top: small ? 130 : 170, right: 40, bottom: 40, left: 40});
+  for (const c of drawnCities()) {
+    const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: restSheetHeight() + 24, left: 60});
+    const extra = Math.max(CLICK_IN_ZOOM_IN + (CITY_CLICK_IN_EXTRA[c.id] ?? 0), st.overview.zoom + MIN_CLICK_IN - cam.zoom);
+    c.camera = zoomInAround(cam, c.center, extra);
+    c.shadeEnd = c.camera.zoom;
   }
 }
 
 function addCityLayers(boundaries) {
+  const colors = assignColors(boundaries);
   map.addSource("cities", {type: "geojson", data: boundaries, promoteId: "city_id"});
-  for (const c of st.cities) {
+  for (const c of drawnCities()) {
     const filter = ["==", ["get", "city_id"], c.id];
-    map.addLayer({id: shadeLayer(c), type: "fill", source: "cities", filter, paint: {"fill-color": CITY_COLORS[c.id], "fill-opacity": fillOpacity(c)}});
+    map.addLayer({id: shadeLayer(c), type: "fill", source: "cities", filter, paint: {"fill-color": colors[c.id], "fill-opacity": fillOpacity(c)}});
     map.addLayer({id: outlineLayer(c), type: "line", source: "cities", filter, layout: {"line-join": "round"}, paint: {
       "line-color": "#000000",
       "line-width": ["case", hovered, 1.5, 0.7],
@@ -103,30 +130,37 @@ function addCityLayers(boundaries) {
   }
 }
 
-function refit() {
-  fitCameras();
-  for (const c of st.cities) {
+function paintCities() {
+  for (const c of drawnCities()) {
     map.setPaintProperty(shadeLayer(c), "fill-opacity", fillOpacity(c));
     map.setPaintProperty(outlineLayer(c), "line-opacity", lineOpacity(c));
   }
+}
+
+function refit() {
+  const zoom = map.getZoom();
+  const open = drawnCities().filter(c => !isShaded(c, zoom));
+  fitCameras();
+  for (const c of open) c.shadeEnd = Math.max(Math.min(c.shadeEnd, zoom), st.overview.zoom + MIN_CLICK_IN);
+  paintCities();
   placeOverlays();
 }
 
 function focusPoint() {
   if (!st.selected) return map.getCenter();
   const {clientWidth: w, clientHeight: h} = map.getContainer();
-  return map.unproject([w / 2, (cityTopInset() + h - sheet.offsetHeight) / 2]);
+  return map.unproject([w / 2, (cityTopInset() + h - restSheetHeight()) / 2]);
 }
 
 function placeOverlays() {
   const zoom = map.getZoom();
-  for (const c of st.cities) {
+  for (const c of drawnCities()) {
     const {x, y} = map.project(c.center);
     c.label.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     c.label.classList.toggle("off", !isShaded(c, zoom));
   }
   const focus = focusPoint().toArray();
-  const city = st.cities.find(c => contains(c.boundary, focus));
+  const city = drawnCities().find(c => contains(c.boundary, focus));
   place.textContent = city && !isShaded(city, zoom) ? city.name : OVERVIEW_TITLE;
   if (st.hot && !isShaded(st.hot, zoom)) hover(null);
   placePin();
@@ -145,7 +179,7 @@ function hover(city) {
   st.hot = city;
   if (city) setState(city, {hover: true});
   map.getCanvas().style.cursor = city ? "pointer" : "";
-  for (const c of st.cities) c.label.classList.toggle("hot", c === city);
+  for (const c of drawnCities()) c.label.classList.toggle("hot", c === city);
   showPreview(st.selected ? null : city);
 }
 function showPreview(city) {
@@ -178,26 +212,83 @@ function placePreview(city) {
 function select(city) {
   hover(null);
   st.selected = city;
+  paintCities();
   $("shName").textContent = city.name;
-  $("shJa").textContent = city.nameJa;
   fillPhotos(city);
+  clearDragHeight();
+  expandSheet(false);
   sheet.inert = false;
   sheet.classList.add("open");
   $("shName").focus({preventScroll: true});
-  map.flyTo(city.camera);
+  if (city.camera) map.flyTo(city.camera);
 }
 
 function back() {
   if (!st.selected) return;
   hover(null);
   st.selected = null;
+  paintCities();
   showPin(null);
   const focusInSheet = sheet.contains(document.activeElement);
+  endDrag();
   sheet.classList.remove("open");
+  expandSheet(false);
   sheet.inert = true;
   if (focusInSheet) place.focus({preventScroll: true});
   map.flyTo(st.overview);
 }
+
+const grip = $("shGrip");
+function expandSheet(full) {
+  sheet.classList.toggle("full", full);
+  grip.setAttribute("aria-expanded", String(full));
+}
+const toggleSheet = () => expandSheet(!sheet.classList.contains("full"));
+
+let drag = null;
+grip.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  grip.setPointerCapture(e.pointerId);
+  drag = {y: e.clientY, height: sheet.offsetHeight, moved: false};
+});
+grip.addEventListener("pointermove", e => {
+  if (!drag || Math.abs(e.clientY - drag.y) < 4 && !drag.moved) return;
+  drag.moved = true;
+  stage.classList.add("dragging");
+  const height = clamp(drag.height + drag.y - e.clientY, 0, fullSheetHeight());
+  stage.style.setProperty("--sheet-h", `${height}px`);
+});
+function endDrag() {
+  drag = null;
+  stage.classList.remove("dragging");
+}
+const clearDragHeight = () => stage.style.removeProperty("--sheet-h");
+grip.addEventListener("pointerup", () => {
+  if (!drag) return;
+  const {moved} = drag, height = sheet.offsetHeight;
+  endDrag();
+  if (!moved) return toggleSheet();
+  const stops = [["closed", 0], ["rest", restSheetHeight()], ["full", fullSheetHeight()]];
+  const [nearest] = stops.reduce((a, b) => Math.abs(b[1] - height) < Math.abs(a[1] - height) ? b : a);
+  if (nearest === "closed") return back();
+  clearDragHeight();
+  expandSheet(nearest === "full");
+});
+grip.addEventListener("pointercancel", () => {
+  if (!drag) return;
+  endDrag();
+  clearDragHeight();
+});
+addEventListener("dragstart", e => { if (drag) e.preventDefault(); });
+sheet.addEventListener("transitionend", e => {
+  if (e.target === sheet && e.propertyName === "transform" && !sheet.classList.contains("open")) clearDragHeight();
+});
+grip.addEventListener("click", e => { if (e.detail === 0) toggleSheet(); });
+grip.addEventListener("keydown", e => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  expandSheet(e.key === "ArrowUp");
+});
 
 function link(text, href) {
   if (!/^https:\/\//.test(href)) return document.createTextNode(text);
@@ -372,7 +463,7 @@ async function start() {
   addCityLayers(boundaries);
   placeOverlays();
 
-  const shadeLayers = st.cities.map(shadeLayer);
+  const shadeLayers = drawnCities().map(shadeLayer);
   map.on("mousemove", shadeLayers, e => hover(shadedCityIn(e.features) ?? null));
   map.on("mouseleave", shadeLayers, () => hover(null));
   map.on("click", shadeLayers, e => {
