@@ -1,4 +1,4 @@
-"""The hourly pull: Kyoto, then Osaka, then Tokyo, at most 45 Unsplash requests per rolling hour.
+"""The hourly pull: the cities in pull order, skipping paused ones, at most 45 Unsplash requests per rolling hour.
 
     uv run python -m triplog.hourly                 # one run
     uv run python -m triplog.hourly --dry-run       # show the plan; no request, no write
@@ -176,7 +176,7 @@ def pending_details(connection) -> list[str]:
 
 
 def all_done(connection) -> bool:
-    return all(row[4] or row[3] == "exhausted" for row in cities_in_order(connection))
+    return all(row[4] or row[3] in ("exhausted", "paused") for row in cities_in_order(connection))
 
 
 def dry_run(database: Path, limit: int) -> dict:
@@ -286,6 +286,9 @@ def _get(client, budget, path, params, endpoint, photo_id=None, city_id=None, pa
 
 def _work(connection, client, budget, run_id, summary, geocoder) -> str:
     """Order: pending detail lookups first, then the next search page of the current city."""
+    with_boundary = {
+        r[0] for r in connection.execute("select city_id from core.cities where boundary is not null").fetchall()
+    }
     while True:
         if all_done(connection):
             return "finished"
@@ -305,7 +308,8 @@ def _work(connection, client, budget, run_id, summary, geocoder) -> str:
             continue
 
         current = next(
-            (row for row in cities_in_order(connection) if not row[4] and row[3] not in ("exhausted", "paused")),
+            (row for row in cities_in_order(connection)
+             if not row[4] and row[3] not in ("exhausted", "paused") and row[0] in with_boundary),
             None,
         )
         if current is None:

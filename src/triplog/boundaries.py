@@ -7,6 +7,7 @@ second run makes no request for a boundary that is already stored.
     uv run python -m triplog.boundaries --database data/triplog.duckdb
     uv run python -m triplog.boundaries --districts          # also the wards
     uv run python -m triplog.boundaries --from-dir DIR       # offline, from saved Nominatim JSON
+    uv run python -m triplog.boundaries --missing-only      # only cities that have no boundary yet
 """
 
 import argparse
@@ -50,6 +51,24 @@ DISTRICTS = {
     ],
 }
 CITY_JA = {"kyoto": "京都市", "osaka": "大阪市", "tokyo": "東京都"}
+
+# Cities added later. Each lookup returned the city relation (admin_level 7) as its first result.
+CITY_LOOKUPS.update({city_id: {"city": name, "country": "Japan"} for city_id, name in [
+    ("nagoya", "Nagoya"), ("hiroshima", "Hiroshima"), ("nagasaki", "Nagasaki"), ("naha", "Naha"),
+    ("yokohama", "Yokohama"), ("kobe", "Kobe"), ("kanazawa", "Kanazawa"), ("sendai", "Sendai"),
+    ("sapporo", "Sapporo"), ("fukuoka", "Fukuoka"), ("nara", "Nara"),
+]})
+CITY_OSM_IDS.update({
+    "nagoya": ("relation", 4576938), "hiroshima": ("relation", 4097196), "nagasaki": ("relation", 4011885),
+    "naha": ("relation", 4556097), "yokohama": ("relation", 2689482), "kobe": ("relation", 900329),
+    "kanazawa": ("relation", 4800041), "sendai": ("relation", 4135014), "sapporo": ("relation", 4085749),
+    "fukuoka": ("relation", 4008611), "nara": ("relation", 3227707),
+})
+CITY_JA.update({
+    "nagoya": "名古屋市", "hiroshima": "広島市", "nagasaki": "長崎市", "naha": "那覇市", "yokohama": "横浜市",
+    "kobe": "神戸市", "kanazawa": "金沢市", "sendai": "仙台市", "sapporo": "札幌市", "fukuoka": "福岡市",
+    "nara": "奈良市",
+})
 
 
 def normalize(text: str) -> str:
@@ -200,7 +219,7 @@ def upsert_district(connection, city_id: str, name_ja: str, result: dict) -> Non
 
 
 def load_boundaries(database=DEFAULT_DATABASE, districts: bool = False, from_dir: Path | None = None,
-                   transport=None, cities: list[str] | None = None) -> dict:
+                   transport=None, cities: list[str] | None = None, missing_only: bool = False) -> dict:
     migrate(database)
     offline = load_offline_dir(from_dir) if from_dir else None
     nominatim = None if offline is not None else Nominatim(transport)
@@ -208,6 +227,11 @@ def load_boundaries(database=DEFAULT_DATABASE, districts: bool = False, from_dir
     try:
         with connect(database) as connection:
             for city_id in cities or list(CITY_LOOKUPS):
+                if missing_only and connection.execute(
+                    "select boundary is not null from core.cities where city_id = ?", [city_id]
+                ).fetchone() == (True,):
+                    report.setdefault("skipped", []).append(city_id)
+                    continue
                 key = f"city:{city_id}"
                 results = fetch(connection, nominatim, "city_boundary", key, CITY_LOOKUPS[city_id], city_id, offline)
                 chosen = pick_boundary(results or [], CITY_OSM_IDS.get(city_id))
@@ -222,7 +246,7 @@ def load_boundaries(database=DEFAULT_DATABASE, districts: bool = False, from_dir
                 if not districts:
                     continue
                 loaded = 0
-                for name_ja in DISTRICTS[city_id]:
+                for name_ja in DISTRICTS.get(city_id, []):
                     dkey = f"district:{city_id}:{name_ja}"
                     params = {"q": f"{name_ja}, {CITY_JA[city_id]}", "countrycodes": "jp"}
                     dresults = fetch(connection, nominatim, "district_boundary", dkey, params, city_id, offline)
@@ -245,8 +269,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
     parser.add_argument("--districts", action="store_true", help="also load the ward boundaries (58 more requests)")
     parser.add_argument("--from-dir", type=Path, help="read saved Nominatim answers instead of calling Nominatim")
+    parser.add_argument("--missing-only", action="store_true",
+                        help="skip cities whose boundary is already stored, and their districts")
     arguments = parser.parse_args(argv)
-    report = load_boundaries(arguments.database, arguments.districts, arguments.from_dir)
+    report = load_boundaries(arguments.database, arguments.districts, arguments.from_dir,
+                             missing_only=arguments.missing_only)
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
     if report["missing"]:
         print("Boundaries not found:", ", ".join(report["missing"]), file=sys.stderr)

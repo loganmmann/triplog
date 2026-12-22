@@ -80,8 +80,12 @@ def test_city_order_pages_of_30_and_search_by_city_name(bounded_db):
     run(bounded_db, fake, max_requests=3)
     assert [c[1] for c in fake.calls if c[0] == "search"] == ["Kyoto", "Osaka", "Tokyo"]
     with connect(bounded_db) as c:
-        assert c.execute("select city_id, state from ops.city_pull_state order by city_id").fetchall() == [
-            ("kyoto", "exhausted"), ("osaka", "exhausted"), ("tokyo", "exhausted")]
+        assert c.execute(
+            "select city_id, state from ops.city_pull_state where city_id in ('kyoto', 'osaka', 'tokyo') order by city_id"
+        ).fetchall() == [("kyoto", "exhausted"), ("osaka", "exhausted"), ("tokyo", "exhausted")]
+        assert c.execute(
+            "select distinct state from ops.city_pull_state where city_id not in ('kyoto', 'osaka', 'tokyo')"
+        ).fetchall() == [("paused",)]
 
 
 def test_request_budget_is_45_per_rolling_hour_across_runs(bounded_db):
@@ -290,7 +294,7 @@ def test_migration_is_idempotent_and_additive(tmp_path):
         "id": "legacy1", "user": {"name": "x", "links": {"html": "u"}}, "links": {"html": "u"},
         "urls": dict.fromkeys(["raw", "full", "regular", "small", "thumb"], "u"),
     }], "f.json", {})
-    assert migrate(db) == ["0002_v3_1_schema"]
+    assert migrate(db) == ["0002_v3_1_schema", "0004_add_eleven_cities"]
     assert migrate(db) == []
     assert scalar(db, "select count(*) from raw.unsplash_photos") == 1
-    assert scalar(db, "select count(*) from ops.schema_migrations") == 1
+    assert scalar(db, "select count(*) from ops.schema_migrations") == 2

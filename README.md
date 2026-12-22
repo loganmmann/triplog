@@ -1,10 +1,11 @@
 # TripLog
 
-TripLog collects Unsplash photos of Kyoto, Osaka, and Tokyo into a local DuckDB database. An hourly pull does the collecting. dbt models the data, and the database uses schema v3.1.
+TripLog collects Unsplash photos of Japanese cities, starting with Kyoto, Osaka, and Tokyo, into a local DuckDB database. An hourly pull does the collecting. dbt models the data, and the database uses schema v3.1.
 
-- The pull works through the cities in order: Kyoto, then Osaka, then Tokyo.
+- The pull works through the cities in pull order: Kyoto, then Osaka, then Tokyo, then the cities added later.
+- Cities added later stay paused. The pull skips paused cities.
 - Each city needs 100 rendered photos, with at most 10 photos per spot. A spot is a cluster of locations within 50 m.
-- The pull stops once all three cities have 100 rendered photos.
+- The pull stops once every city that is not paused has 100 rendered photos.
 - The map that will show the photos is not built yet.
 
 These files have more detail:

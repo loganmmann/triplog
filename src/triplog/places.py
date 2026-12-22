@@ -6,7 +6,7 @@ VALIDATION_VERSION = 1
 
 COUNTRY_NAMES = {"japan", "japon", "日本", "일본", "nippon", "nihon", "jpn", "jp"}
 
-# Names too broad to be a specific place: countries, prefectures, and the three cities.
+# Names too broad to be a specific place: countries, prefectures, and the target cities.
 BROAD_NAMES = COUNTRY_NAMES | {
     "kyoto", "kyoto city", "kyoto-shi", "kyoto shi", "kyoto prefecture", "prefecture de kyoto",
     "kyoto pref", "kyoto fu",
@@ -14,13 +14,35 @@ BROAD_NAMES = COUNTRY_NAMES | {
     "tokyo", "tokyo metropolis", "tokyo prefecture", "tokyo to",
     "京都", "京都市", "京都府", "大阪", "大阪市", "大阪府", "東京", "東京都",
     "교토", "교토시", "교토부", "오사카", "오사카시", "도쿄", "동경",
+    "nagoya", "nagoya city", "nagoya-shi", "名古屋", "名古屋市",
+    "hiroshima", "hiroshima city", "hiroshima-shi", "広島", "広島市",
+    "nagasaki", "nagasaki city", "nagasaki-shi", "長崎", "長崎市",
+    "naha", "naha city", "naha-shi", "那覇", "那覇市",
+    "yokohama", "yokohama city", "yokohama-shi", "横浜", "横浜市",
+    "kobe", "kobe city", "kobe-shi", "神戸", "神戸市",
+    "kanazawa", "kanazawa city", "kanazawa-shi", "金沢", "金沢市",
+    "sendai", "sendai city", "sendai-shi", "仙台", "仙台市",
+    "sapporo", "sapporo city", "sapporo-shi", "札幌", "札幌市",
+    "fukuoka", "fukuoka city", "fukuoka-shi", "福岡", "福岡市",
+    "nara", "nara city", "nara-shi", "奈良", "奈良市",
 }
 
-# City names that identify one of the three target cities, for city-name-only photos.
+# City names that identify one target city, for city-name-only photos.
 CITY_NAMES = {
     "kyoto": {"kyoto", "kyoto city", "kyoto-shi", "kyoto shi", "京都", "京都市", "교토", "교토시"},
     "osaka": {"osaka", "osaka city", "osaka-shi", "osaka shi", "大阪", "大阪市", "오사카", "오사카시"},
     "tokyo": {"tokyo", "tokyo metropolis", "東京", "東京都", "도쿄", "동경"},
+    "nagoya": {"nagoya", "nagoya city", "nagoya-shi", "名古屋", "名古屋市"},
+    "hiroshima": {"hiroshima", "hiroshima city", "hiroshima-shi", "広島", "広島市"},
+    "nagasaki": {"nagasaki", "nagasaki city", "nagasaki-shi", "長崎", "長崎市"},
+    "naha": {"naha", "naha city", "naha-shi", "那覇", "那覇市"},
+    "yokohama": {"yokohama", "yokohama city", "yokohama-shi", "横浜", "横浜市"},
+    "kobe": {"kobe", "kobe city", "kobe-shi", "神戸", "神戸市"},
+    "kanazawa": {"kanazawa", "kanazawa city", "kanazawa-shi", "金沢", "金沢市"},
+    "sendai": {"sendai", "sendai city", "sendai-shi", "仙台", "仙台市"},
+    "sapporo": {"sapporo", "sapporo city", "sapporo-shi", "札幌", "札幌市"},
+    "fukuoka": {"fukuoka", "fukuoka city", "fukuoka-shi", "福岡", "福岡市"},
+    "nara": {"nara", "nara city", "nara-shi", "奈良", "奈良市"},
 }
 
 

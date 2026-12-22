@@ -28,6 +28,8 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
 16. **Clicking a location opens a panel from the bottom of the screen** that shows all the photos of that location.
 17. **Filter tags sit at the top right of the map.** The time-of-day tags are All day, Daylight, Golden hour, and Night. The subject tags are Temples & Shrines, Streets, Nature & Blossoms, and Night. The prototype filters photos using whatever the data supports. No field records when a photo was taken, so time of day is inferred from Unsplash tags and photo descriptions, and subject tags come from the same text. Night is the most reliable inference and golden hour the least. A photo that matches no time-of-day words counts as daylight (decided 2026-12-20).
 
+18. **Eleven more cities: Nagoya, Hiroshima, Nagasaki, Naha, Yokohama, Kobe, Kanazawa, Sendai, Sapporo, Fukuoka and Nara.** Decided on 2026-12-21. They are added by migration 0004 with pull order 4 to 14, in the decided order of the approved list; the numbers only set the order. They stay paused, and the hourly pull skips paused cities. Logan's own scheduled script will start their pulls. Once their boundaries are loaded, stored photos rejected as outside the target cities are filed under a new city if their coordinates fall inside it.
+
 ## Open
 
 - How photos will be graded.
