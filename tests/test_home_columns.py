@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-HOME = Path(__file__).resolve().parents[1] / "web-home"
+HOME = Path(__file__).resolve().parents[1] / "web-shaded" / "home"
 COLUMNS_JS = (HOME / "js" / "columns.js").as_uri()
 MOCKUP_COLUMNS = [
     ["Japan", "2024 Solar Eclipse", "NYC"],

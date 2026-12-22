@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 
-TRIPS = Path(__file__).resolve().parents[1] / "web-home" / "trips"
+TRIPS = Path(__file__).resolve().parents[1] / "web-shaded" / "home" / "trips"
 TEXT_FIELDS = {"photo", "title", "tagline", "description"}
 SHAPE = re.compile(r"\d+/\d+")
 
