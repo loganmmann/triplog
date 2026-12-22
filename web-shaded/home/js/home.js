@@ -1,4 +1,5 @@
 import {columns} from "./columns.js";
+import {initSidebar} from "./sidebar.js";
 import {initThemeToggle} from "./theme.js";
 import {loadTrips} from "./trips.js";
 
@@ -56,6 +57,7 @@ async function showTrips() {
 }
 
 initThemeToggle($("theme"));
+initSidebar({top: $("navTop"), work: $("navWork"), trips: document.querySelector(".trips")});
 showMapWhenReady(document.querySelector(".band iframe"));
 showTrips().catch(err => {
   $("grid").replaceChildren(el("p", "note", "The trips could not be loaded. Reload the page to try again."));
