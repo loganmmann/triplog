@@ -52,7 +52,7 @@ map.on("style.load", () => map.setProjection({type: "mercator"}));
 const mapLoaded = map.once("load");
 
 function shadeStops(city) {
-  const o = st.overview.zoom, z = city.camera.zoom;
+  const o = st.overview.zoom, z = city.shadeEnd;
   return z - 1 > o ? [[o, FILL_OPACITY], [z - 1, FILL_OPACITY / 3], [z, 0]] : [[o, FILL_OPACITY], [z, 0]];
 }
 const isShaded = (city, zoom) => zoom < shadeStops(city).at(-1)[0];
@@ -112,6 +112,7 @@ function fitCameras() {
     const cam = fit(c.frameBounds, {top: cityTopInset(), right: 60, bottom: restSheetHeight() + 24, left: 60});
     const extra = Math.max(CLICK_IN_ZOOM_IN + (CITY_CLICK_IN_EXTRA[c.id] ?? 0), st.overview.zoom + MIN_CLICK_IN - cam.zoom);
     c.camera = zoomInAround(cam, c.center, extra);
+    c.shadeEnd = c.camera.zoom;
   }
 }
 
@@ -137,7 +138,10 @@ function paintCities() {
 }
 
 function refit() {
+  const zoom = map.getZoom();
+  const open = drawnCities().filter(c => !isShaded(c, zoom));
   fitCameras();
+  for (const c of open) c.shadeEnd = Math.max(Math.min(c.shadeEnd, zoom), st.overview.zoom + MIN_CLICK_IN);
   paintCities();
   placeOverlays();
 }

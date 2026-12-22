@@ -67,6 +67,12 @@ The sheet header shows the English city name and the photo count, for example "T
 
 The guard from the eleven-cities work is now on this branch too. A city with no boundary in `city_boundaries.geojson` stays in the city list and can open its photo sheet, but it is not drawn, labelled, or used to fit the camera. The closer click-in, the kept outline, and the sheet drag all apply only to cities that have a boundary. Hovering also skips cities without a boundary, which the guard alone did not do.
 
+## Resizing the window
+
+A resize refits the click-in camera for the new window size, so every city's click-in zoom changes. The shading used to follow that zoom too, so a resize could push the shading point past the zoom you were at. The shading came back and the title changed to "Japan" with a city still open.
+
+Now a resize only moves the shading point for cities whose shading is already gone at the current zoom. It never moves it past the zoom you are at, so the title keeps the city name. Zooming out past that point still brings the shading and "Japan" back, and the next click on a city still flies to the click-in for the new window size.
+
 ## Waiting on Logan
 
 - Pick the click-in option: 0.5, 0.75, or 1.0. The code uses 0.75 until Logan picks.
