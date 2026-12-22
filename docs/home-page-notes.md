@@ -1,0 +1,48 @@
+# Home page notes
+
+The home page is in `web-shaded/home/`. Decision 19 in `docs/decisions.md` explains why it sits there. The map app in `web-shaded/` is unchanged apart from an embed mode.
+
+## How to run it
+
+The map needs `web-shaded/data/`, which is not in git. See "Map data" below.
+
+```
+cd web-shaded && python3 -m http.server 8000
+```
+
+- Home page: http://localhost:8000/home/
+- Map: http://localhost:8000/
+
+You can also serve the repository root. Then the home page is at `/web-shaded/home/` and the map is at `/web-shaded/`. The links are relative, so they work either way.
+
+The "Start planning" button goes to `../index.html`, which is the map at `web-shaded/index.html`.
+
+## Map band
+
+The band shows the real map in an iframe at `../index.html?embed`. In embed mode the map hides its sidebar, title and sheet. The iframe ignores the mouse and keyboard, so scrolling over the band scrolls the page. The map fades in once its canvas exists.
+
+## Theme
+
+The toggle in the top right switches between light and dark. It is a button with `role="switch"` and `aria-checked`, so the mouse, Space and Enter all work. The choice is saved in `localStorage` under `triplog-theme`. With no saved choice, the page follows the system setting (`prefers-color-scheme`) and falls back to light.
+
+## Dark band caveat
+
+The map inside the iframe has only a light style. In the dark theme the band darkens it with a CSS filter (`brightness(.78) saturate(.95)`) and puts a darker panel on top. This is close to the mockup, but the map colours are dimmed rather than redrawn, so they are not an exact match.
+
+## Add a trip
+
+Copy the photo into `web-shaded/home/trips/photos/` and add an entry to `web-shaded/home/trips/trips.json`. The steps, the sample entry and the field list are in `web-shaded/home/trips/README.md`.
+
+## Map data
+
+`web-shaded/data/` holds `shaded.json` and `city_boundaries.geojson`. It is generated and listed in `.gitignore`, so a fresh checkout has no map until you create it. Run:
+
+```
+uv run python web-shaded/export_shaded_data.py
+```
+
+The script reads `data/triplog.duckdb` and copies the boundary file. Use `--db`, `--out` and `--boundaries` to point at other files. Without the data, the map band stays empty and the map page shows an error that names the missing file.
+
+## Tests
+
+`tests/test_home_page.py` checks that the links and assets resolve. `tests/test_home_trips.py` checks `trips.json` and the photos. `tests/test_home_columns.py` checks the column order.

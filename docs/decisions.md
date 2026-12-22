@@ -30,6 +30,14 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
 
 18. **Eleven more cities: Nagoya, Hiroshima, Nagasaki, Naha, Yokohama, Kobe, Kanazawa, Sendai, Sapporo, Fukuoka and Nara.** Decided on 2026-12-21. They are added by migration 0004 with pull order 4 to 14, in the decided order of the approved list; the numbers only set the order. They stay paused, and the hourly pull skips paused cities. Logan's own scheduled script will start their pulls. Once their boundaries are loaded, stored photos rejected as outside the target cities are filed under a new city if their coordinates fall inside it.
 
+## Home page
+
+19. **The home page lives inside the map's folder, at `web-shaded/home/`.** Decided on 2026-12-22. Logan serves the map with `web-shaded` as the server root, so the home page has to sit under that root for a relative link to work. Inside `web-shaded`, the map band uses `../index.html?embed` and the "Start planning" button uses `../index.html`. Both are relative, so the pair works from one served root and still works once the site is hosted. The map files are unchanged apart from the embed mode.
+    - The map band is the real map in an inert iframe. The map page hides its sidebar, title and sheet when the URL has `?embed`. The iframe takes no pointer input, so a wheel scroll over the band scrolls the home page.
+    - The trips data is in `web-shaded/home/trips/trips.json`, with the photos in `web-shaded/home/trips/photos/`. The trip count comes from the file.
+    - The My Trips columns are round robin in file order. On wide windows (1180 px and wider) there are three columns: the first trip goes in the left column, the second in the middle, the third in the right, and the fourth starts again on the left. From 600 px there are two columns and below 600 px there is one, in the same file order.
+    - Serve with `cd web-shaded && python3 -m http.server 8000`. The home page is at `http://localhost:8000/home/` and the map is at `http://localhost:8000/`. Serving the repository root also works, with the home page at `/web-shaded/home/`.
+
 ## Open
 
 - How photos will be graded.
