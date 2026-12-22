@@ -140,12 +140,26 @@ def sidebar_href(label):
     return match.group(1)
 
 
-@pytest.mark.parametrize("label", ["LOGAN MANN", "My Work"])
-def test_map_sidebar_links_go_to_the_home_page(label):
+@pytest.mark.parametrize("label, fragment", [("LOGAN MANN", ""), ("My Work", "#my-trips")])
+def test_map_sidebar_links_go_to_the_home_page(label, fragment):
     url = sidebar_href(label)
     assert is_relative(url)
+    assert url == f"home/index.html{fragment}"
     assert target(MAP_PAGE, url) == (HOME / "index.html").resolve()
 
 
 def test_my_work_is_a_link_inside_the_heading():
-    assert re.search(r'<h2 class="rank"><a href="home/index.html">My Work</a></h2>', MAP_PAGE.read_text(encoding="utf-8"))
+    assert re.search(r'<h2 class="rank"><a href="home/index.html#my-trips">My Work</a></h2>', MAP_PAGE.read_text(encoding="utf-8"))
+
+
+def test_home_my_work_links_to_the_trips_section():
+    page = (HOME / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'<h2 class="rank"><a id="navWork" href="#my-trips">My Work</a></h2>', page)
+    assert re.search(r'<section class="trips" id="my-trips"', page)
+    assert page.count('id="my-trips"') == 1
+
+
+def test_smooth_scrolling_is_off_for_reduced_motion():
+    css = (HOME / "home.css").read_text(encoding="utf-8")
+    assert "@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}" in css
+    assert css.count("scroll-behavior") == 1

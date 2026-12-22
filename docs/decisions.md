@@ -42,6 +42,10 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
     - It is one rule, worked out from the scroll position each time, with no second line to disagree with it, so it cannot flicker at the boundary. Halfway is where the My Trips heading and the first cards are on screen and the map band is leaving. The 450 px limit keeps a very tall window from showing "My Work" at the top of the page.
     - The page rechecks on scroll, on resize and when the page height changes (trips loading or failing to load), so a restored scroll position after a reload, keyboard focus scrolling and a short page all give the right item.
 
+22. **Clicking "My Work" scrolls to My Trips, on the home page and from the map.** Decided on 2026-12-22. On the home page "My Work" is a link to `#my-trips`, so the browser scrolls there smoothly, the address shows the hash, and Back works. With reduced motion set, the page jumps instead. On the map page "My Work" links to `home/index.html#my-trips`, and "LOGAN MANN" still opens the top of the home page.
+    - The trips load after the page does, so the browser's jump to the hash would stop short. When the home page opens with `#my-trips`, a small helper waits for the trips to load or fail, puts My Trips at the top of the window, and keeps it there while the page height settles. It lets go as soon as the user scrolls, presses a key or clicks. Reloads and Back keep the browser's own scroll position. A click on "My Work" before the trips load gets the same treatment, so it still ends at My Trips.
+    - "My Work" is highlighted from the click and stays highlighted until the user scrolls or goes elsewhere, then the rule from decision 21 takes over. Without this, a tall window where the page cannot scroll far enough would leave "Trip Log" highlighted after clicking "My Work".
+
 ## Open
 
 - How photos will be graded.

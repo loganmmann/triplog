@@ -17,7 +17,7 @@ You can also serve the repository root. Then the home page is at `/web-shaded/ho
 
 The "Start planning" button goes to `../index.html`, which is the map at `web-shaded/index.html`.
 
-On the map page, "LOGAN MANN" and "My Work" in the sidebar link back to the home page with `home/index.html`. The embedded map hides its sidebar, so the band is not affected.
+On the map page, "LOGAN MANN" links back to the top of the home page with `home/index.html`, and "My Work" links to `home/index.html#my-trips`, which opens the home page at My Trips. The embedded map hides its sidebar, so the band is not affected.
 
 ## Map band
 
@@ -30,6 +30,14 @@ The toggle in the top right switches between light and dark. It is a button with
 ## Sidebar highlight
 
 `js/sidebar.js` marks "Trip Log" or "My Work" in the sidebar with the `here` class and `aria-current`. The choice is `viewingTrips`, a small function of the My Trips position, the window height, the scroll position and the page height. "My Work" shows when the top of My Trips is above halfway down the window (at most 450 px), or when the page is scrolled to the bottom. `tests/test_home_sidebar.py` checks it.
+
+## My Work scroll
+
+"My Work" in the home sidebar is a link to `#my-trips`, the id of the My Trips section, and keeps `id="navWork"`. The browser does the scrolling. `home.css` turns on `scroll-behavior:smooth` only under `prefers-reduced-motion:no-preference`, so with reduced motion the click jumps. The hash goes into the URL, so Back returns to where you were.
+
+When the page opens with `#my-trips` (a fresh visit, not a reload or Back), the cards are not there yet, so the browser's own jump stops short. `js/landing.js` waits for the trips to load (or fail), then puts the section at the top of the window and keeps it there while the page height changes (fonts, images, a column change). It stops on the first wheel, touch, key press or click, on a hash change, or after 600 ms with no height change, so it never fights a user who scrolls. If the page cannot scroll that far, the section lands as high as the page allows. A click on "My Work" before the trips have loaded also lands there once they do, unless the user scrolls, presses a key or clicks elsewhere after the click. Photo frames have their aspect ratio set, so photos loading later do not change the height.
+
+The highlight is pinned to "My Work" from the click (or from the opening with `#my-trips`) until the first wheel, touch, key press or click elsewhere, or a hash change away from `#my-trips`. After that the normal rule from `viewingTrips` applies. This keeps "My Work" lit through the whole smooth scroll and on a window too tall for the page to scroll to the line.
 
 ## Dark band caveat
 
@@ -51,4 +59,4 @@ The script reads `data/triplog.duckdb` and copies the boundary file. Use `--db`,
 
 ## Tests
 
-`tests/test_home_page.py` checks that the links and assets resolve. `tests/test_home_trips.py` checks `trips.json` and the photos. `tests/test_home_columns.py` checks the column order. `tests/test_home_sidebar.py` checks the sidebar highlight rule.
+`tests/test_home_page.py` checks that the links and assets resolve. `tests/test_home_trips.py` checks `trips.json` and the photos. `tests/test_home_columns.py` checks the column order. `tests/test_home_sidebar.py` checks the sidebar highlight rule. `tests/test_home_landing.py` checks the landing helpers.
