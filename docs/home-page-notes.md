@@ -17,6 +17,8 @@ You can also serve the repository root. Then the home page is at `/web-shaded/ho
 
 The "Start planning" button goes to `../index.html`, which is the map at `web-shaded/index.html`.
 
+On the map page, "LOGAN MANN" and "My Work" in the sidebar link back to the home page with `home/index.html`. The embedded map hides its sidebar, so the band is not affected.
+
 ## Map band
 
 The band shows the real map in an iframe at `../index.html?embed`. In embed mode the map hides its sidebar, title and sheet. The iframe ignores the mouse and keyboard, so scrolling over the band scrolls the page. The map fades in once its canvas exists.

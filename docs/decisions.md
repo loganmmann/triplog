@@ -37,6 +37,7 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
     - The trips data is in `web-shaded/home/trips/trips.json`, with the photos in `web-shaded/home/trips/photos/`. The trip count comes from the file.
     - The My Trips columns are round robin in file order. On wide windows (1180 px and wider) there are three columns: the first trip goes in the left column, the second in the middle, the third in the right, and the fourth starts again on the left. From 600 px there are two columns and below 600 px there is one, in the same file order.
     - Serve with `cd web-shaded && python3 -m http.server 8000`. The home page is at `http://localhost:8000/home/` and the map is at `http://localhost:8000/`. Serving the repository root also works, with the home page at `/web-shaded/home/`.
+20. **On the map page, "LOGAN MANN" and "My Work" go back to the home page.** Decided on 2026-12-22. Both link to `home/index.html`, a relative link like "Start planning", so it works with `web-shaded` or the repository root as the server root. "My Work" is now a link inside its `<h2>`, so it keeps its look and the keyboard can reach it. The other sidebar links are unchanged.
 
 ## Open
 
