@@ -1,5 +1,5 @@
 import {columns} from "./columns.js";
-import {holdLanding, wantsLanding} from "./landing.js";
+import {armEarlyClick, holdLanding, wantsLanding} from "./landing.js";
 import {initSidebar} from "./sidebar.js";
 import {initThemeToggle} from "./theme.js";
 import {loadTrips} from "./trips.js";
@@ -62,10 +62,11 @@ const tripsSection = $("my-trips");
 const sidebar = initSidebar({top: $("navTop"), work: $("navWork"), trips: tripsSection});
 const landing = wantsLanding(location.hash, performance.getEntriesByType("navigation")[0]?.type);
 if (landing) sidebar.pin();
+const clickedBeforeLoad = armEarlyClick($("navWork"));
 showMapWhenReady(document.querySelector(".band iframe"));
 showTrips().catch(err => {
   $("grid").replaceChildren(el("p", "note", "The trips could not be loaded. Reload the page to try again."));
   console.error(`Trip Log could not load ${TRIPS_URL}. ${err.message}`);
 }).finally(() => {
-  if (landing) holdLanding(tripsSection);
+  if (landing || clickedBeforeLoad()) holdLanding(tripsSection);
 });

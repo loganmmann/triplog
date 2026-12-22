@@ -12,6 +12,17 @@ export function wantsLanding(hash, navigationType) {
   return hash === TRIPS_HASH && navigationType === "navigate";
 }
 
+export function armEarlyClick(link, input = window) {
+  let armed = false;
+  link.addEventListener("click", () => {
+    armed = true;
+  });
+  for (const type of USER_INPUT) input.addEventListener(type, () => {
+    armed = false;
+  }, {passive: true});
+  return () => armed;
+}
+
 export function holdLanding(section) {
   const root = document.documentElement;
   const align = () => {

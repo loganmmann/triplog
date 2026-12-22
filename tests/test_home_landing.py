@@ -42,3 +42,26 @@ def test_a_page_that_does_not_scroll_has_no_gap():
 def test_only_a_fresh_visit_with_the_trips_hash_lands_on_the_trips():
     cases = [["#my-trips", "navigate"], ["#my-trips", "reload"], ["#my-trips", "back_forward"], ["#other", "navigate"], ["", "navigate"], ["#my-trips", None]]
     assert call("wantsLanding", cases) == [True, False, False, False, False, False]
+
+
+def test_a_click_on_the_link_before_the_trips_load_still_lands_unless_the_user_then_scrolls():
+    if shutil.which("node") is None:
+        pytest.skip("node is not on PATH")
+    script = f"""
+import {{armEarlyClick}} from "{LANDING_JS}";
+const run = events => {{
+  const link = new EventTarget(), input = new EventTarget();
+  const armed = armEarlyClick(link, input);
+  for (const [target, type] of events) (target === "link" ? link : input).dispatchEvent(new Event(type));
+  return armed();
+}};
+console.log(JSON.stringify([
+  run([]),
+  run([["input", "pointerdown"], ["link", "click"]]),
+  run([["input", "keydown"], ["link", "click"]]),
+  run([["input", "pointerdown"], ["link", "click"], ["input", "wheel"]]),
+  run([["link", "click"], ["input", "wheel"], ["input", "pointerdown"], ["link", "click"]]),
+]));
+"""
+    result = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True, check=True)
+    assert json.loads(result.stdout) == [False, True, True, False, True]
