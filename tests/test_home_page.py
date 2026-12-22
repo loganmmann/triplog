@@ -23,7 +23,7 @@ class Refs(HTMLParser):
         attrs = dict(attrs)
         for name in ("href", "src"):
             if name in attrs:
-                self.found.append((tag, name, attrs[name], attrs))
+                self.found.append((tag, attrs[name]))
 
 
 def refs(page):
@@ -38,15 +38,15 @@ def target(page, url):
 
 def is_relative(url):
     parts = urlsplit(url)
-    return not parts.scheme and not parts.netloc and not url.startswith("/") and "localhost" not in url
+    return not parts.scheme and not parts.netloc and not url.startswith("/")
 
 
 def local_assets(page):
-    return [url for tag, name, url, _ in refs(page) if tag in ("link", "script", "img") and is_relative(url) and not url.startswith("data:")]
+    return [url for tag, url in refs(page) if tag in ("link", "script", "img") and is_relative(url)]
 
 
 def iframe_src():
-    iframes = [url for tag, _, url, _ in refs(HOME / "index.html") if tag == "iframe"]
+    iframes = [url for tag, url in refs(HOME / "index.html") if tag == "iframe"]
     assert len(iframes) == 1
     return iframes[0]
 
