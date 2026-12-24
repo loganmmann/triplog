@@ -10,8 +10,8 @@ import duckdb
 HERE = Path(__file__).resolve().parent
 DEFAULT_DB = HERE.parent / "data" / "triplog.duckdb"
 DEFAULT_OUT = HERE / "data" / "shaded.json"
-DEFAULT_BOUNDARIES = HERE.parents[1] / "triplog-boundary-geojson" / "city_boundaries.geojson"
 BOUNDARIES_NAME = "city_boundaries.geojson"
+DEFAULT_BOUNDARIES = HERE / "data" / BOUNDARIES_NAME
 
 UTM = {"utm_source": "triplog", "utm_medium": "referral"}
 
@@ -128,7 +128,7 @@ def main(argv=None):
     if not args.db.exists():
         parser.error(f"database not found: {args.db}")
     if not args.boundaries.exists():
-        parser.error(f"boundary GeoJSON not found: {args.boundaries}")
+        parser.error(f"boundary GeoJSON not found: {args.boundaries}. Run build_city_boundaries.py to make it")
 
     try:
         cities, photos = read(args.db)
@@ -137,7 +137,9 @@ def main(argv=None):
     data = build(cities, photos)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    boundaries = shutil.copyfile(args.boundaries, args.out.parent / BOUNDARIES_NAME)
+    boundaries = args.out.parent / BOUNDARIES_NAME
+    if not boundaries.exists() or not args.boundaries.samefile(boundaries):
+        shutil.copyfile(args.boundaries, boundaries)
     for city in data["cities"]:
         approximate = sum(p["approximate"] for p in city["photos"])
         print(f"{city['name']}: {len(city['photos'])} photos, {approximate} approximate", file=sys.stderr)

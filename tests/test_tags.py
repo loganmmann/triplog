@@ -77,10 +77,10 @@ PHOTO_TEXT = {
 }
 
 
-def pull_photos(db):
+def pull_photos(db, offset=0):
     ids = list(PHOTO_TEXT)
     fake = FakeUnsplash(
-        {("Kyoto", 1): ids}, {p: kyoto_detail(p, n) | PHOTO_TEXT[p] for n, p in enumerate(ids)}
+        {("Kyoto", 1): ids}, {p: kyoto_detail(p, n + offset) | PHOTO_TEXT[p] for n, p in enumerate(ids)}
     )
     run(db, fake, max_requests=5)
 

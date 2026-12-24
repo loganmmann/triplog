@@ -13,6 +13,7 @@ Run from the repository root.
 | `uv run python -m triplog.backfill [--data-dir data]` | Imports saved search and detail files, marks SAMPLE rows, copies `data/request_log.json`, validates and assigns spots. Safe to repeat. | none |
 | `uv run python -m triplog.hourly [--dry-run] [--max-requests N] [--scheduled] [--no-nominatim]` | One hourly pull. | Unsplash, at most 50 per rolling hour |
 | `uv run python -m triplog.tags [--dry-run] [--all]` | Tags photos with a saved detail: time of day and six subjects. Writes `core.photo_tags`, `core.photo_tag_matches` and `ops.tag_rules`. Skips photos whose text has not changed. `--all` retags every photo. | none |
+| `uv run python web-shaded/build_city_boundaries.py [--db FILE] [--out FILE]` | Builds `web-shaded/data/city_boundaries.geojson` from `core.cities`. Opens the database read-only. Exits with 1 and writes nothing if a city has no stored boundary. | none |
 
 The old commands `triplog fetch`, `triplog load` and `triplog report` are unchanged. `triplog load` still replaces `raw.unsplash_photos`, which the new tables do not depend on.
 

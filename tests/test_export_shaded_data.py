@@ -6,6 +6,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
+from conftest import web_script
 
 WEB = Path(__file__).resolve().parents[1] / "web-shaded"
 SCRIPT = WEB / "export_shaded_data.py"
@@ -69,18 +70,43 @@ def test_export_copies_the_boundary_file_unchanged_and_keeps_the_boundary_out_of
     assert [p["id"] for p in city["photos"]] == ["a"]
 
 
-def test_pulled_and_tagged_photo_reaches_the_json(bounded_db, tmp_path):
+def test_export_skips_the_copy_when_the_boundary_file_is_already_in_place(tmp_path):
+    db = tmp_path / "triplog.duckdb"
+    write_db(db, [photo("a", False, 1)])
+    out = tmp_path / "page" / "data" / "shaded.json"
+    out.parent.mkdir(parents=True)
+    in_place = out.parent / "city_boundaries.geojson"
+    in_place.write_bytes(BOUNDARIES)
+    export_shaded_data.main(["--db", str(db), "--out", str(out), "--boundaries", str(in_place)])
+    assert in_place.read_bytes() == BOUNDARIES
+    assert out.exists()
+
+
+def test_export_names_the_builder_when_the_boundary_file_is_missing(tmp_path, capsys):
+    db = tmp_path / "triplog.duckdb"
+    write_db(db, [photo("a", False, 1)])
+    with pytest.raises(SystemExit):
+        export_shaded_data.main(["--db", str(db), "--out", str(tmp_path / "shaded.json"),
+                                 "--boundaries", str(tmp_path / "missing.geojson")])
+    assert "build_city_boundaries.py" in capsys.readouterr().err
+
+
+def test_pulled_and_tagged_photo_reaches_the_json(fourteen_city_db, tmp_path):
     from test_tags import pull_photos
 
     from triplog import tags
 
-    pull_photos(bounded_db)
-    tags.run(bounded_db)
-    boundaries = tmp_path / "city_boundaries.geojson"
-    boundaries.write_bytes(BOUNDARIES)
+    pull_photos(fourteen_city_db, offset=20)
+    tags.run(fourteen_city_db)
+    boundaries = tmp_path / "boundaries" / "city_boundaries.geojson"
+    web_script("build_city_boundaries").main(["--db", str(fourteen_city_db), "--out", str(boundaries)])
     out = tmp_path / "page" / "shaded.json"
-    export_shaded_data.main(["--db", str(bounded_db), "--out", str(out), "--boundaries", str(boundaries)])
-    kyoto = next(c for c in json.loads(out.read_text(encoding="utf-8"))["cities"] if c["id"] == "kyoto")
+    export_shaded_data.main(["--db", str(fourteen_city_db), "--out", str(out), "--boundaries", str(boundaries)])
+    cities = json.loads(out.read_text(encoding="utf-8"))["cities"]
+    features = json.loads((out.parent / "city_boundaries.geojson").read_text(encoding="utf-8"))["features"]
+    assert len(cities) == 14
+    assert [f["id"] for f in features] == [c["id"] for c in cities]
+    kyoto = next(c for c in cities if c["id"] == "kyoto")
     by_id = {p["id"]: p for p in kyoto["photos"]}
     assert (by_id["p1"]["time"], by_id["p1"]["subjects"]) == ("night", ["temples"])
     assert (by_id["p2"]["time"], by_id["p2"]["subjects"]) == ("golden_hour", ["streets"])

@@ -71,6 +71,25 @@ uv run python -m triplog.tags
 
 Add `--dry-run` to see what would be written without writing it. The pull does not tag photos, so photos from a new pull stay untagged until you run this again.
 
+## Build the map files
+
+Run these two commands in order after the tag pass. Both must read the same database.
+
+```powershell
+uv run python web-shaded/build_city_boundaries.py
+uv run python web-shaded/export_shaded_data.py
+```
+
+The first command writes `web-shaded/data/city_boundaries.geojson` from the stored city boundaries. The second writes `web-shaded/data/shaded.json` and leaves the boundary file in place. Both open the database read-only and make no request.
+
+If a city has no stored boundary, the first command stops and names the city. Load the missing boundaries first:
+
+```powershell
+uv run python -m triplog.boundaries --missing-only
+```
+
+This makes one Nominatim request per missing city, and it changes the database. Once a new city's boundary is stored, stored photos that were rejected as outside the target cities move to that city on the next pull.
+
 ## Check progress
 
 Run dbt from the repository root, because the database path in `dbt/profiles.yml` is relative. This query shows each city's state and how many rendered photos it has:
