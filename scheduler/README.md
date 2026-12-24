@@ -4,7 +4,7 @@ This folder holds the setup for running the hourly pull on your PC with Windows 
 
 ## What each file does
 
-- **`run_hourly.ps1`** runs one pull. It goes to `C:\Users\Logan\projects\triplog`, runs `uv run python -m triplog.hourly --scheduled`, and adds the output to a log file in `logs\hourly-YYYY-MM.log`. Python reads your Unsplash key from the `UNSPLASH_ACCESS_KEY` environment variable. The script never prints or saves the key. The pull itself allows at most 45 Unsplash requests in any rolling hour, and a lock file stops two runs from overlapping.
+- **`run_hourly.ps1`** runs one pull. It goes to `C:\Users\Logan\projects\triplog`, runs `uv run python -m triplog.hourly --scheduled`, and adds the output to a log file in `logs\hourly-YYYY-MM.log`. Python reads your Unsplash key from the `UNSPLASH_ACCESS_KEY` environment variable. The script never prints or saves the key. The pull itself allows at most 50 Unsplash requests in any rolling hour, and a lock file stops two runs from overlapping. If the previous run's requests still count when a run starts, the run waits for them to turn 1 hour old, for up to 10 minutes in total.
 - **`register_task.ps1`** creates the task named **TripLog hourly pull**. The task runs every hour, hidden, and whether or not you are logged in. If a run is still going when the next hour starts, the new start is skipped. If the PC was off or asleep, one run starts when it can, instead of one run for every missed hour. The task is then **disabled**.
 
 ## Before you start
@@ -83,5 +83,5 @@ This removes only the scheduled task. It does not delete the database, the saved
 ## Things to know
 
 - The task runs only while the PC is on. A missed hour is picked up once when the PC is available again.
-- The pull stops by itself once every city that is not paused has 100 rendered photos. Cities added later start paused.
+- The pull stops by itself once every city that is not paused has 100 rendered photos or has stopped early. A city stops early after 3 search pages in a row with no usable photo. Cities added later start paused.
 - The scripts were written on Linux and could not be run or syntax-checked with PowerShell there. Check them on the first run on your PC.

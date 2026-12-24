@@ -11,7 +11,7 @@ Run from the repository root.
 | `uv run python -m triplog.migrate` | Applies each file in `migrations/` once, in file-name order, and records it in `ops.schema_migrations`. Safe to repeat. | none |
 | `uv run python -m triplog.boundaries [--districts] [--from-dir DIR] [--missing-only]` | One-time load of city (and ward) boundaries from OpenStreetMap through Nominatim, at most 1 request per second, cached in `ops.geocode_cache`. `--from-dir` reads saved answers instead. `--missing-only` skips cities whose boundary is already stored, so Kyoto, Osaka and Tokyo are left unchanged. | Nominatim only |
 | `uv run python -m triplog.backfill [--data-dir data]` | Imports saved search and detail files, marks SAMPLE rows, copies `data/request_log.json`, validates and assigns spots. Safe to repeat. | none |
-| `uv run python -m triplog.hourly [--dry-run] [--max-requests N] [--scheduled] [--no-nominatim]` | One hourly pull. | Unsplash, at most 45 per rolling hour |
+| `uv run python -m triplog.hourly [--dry-run] [--max-requests N] [--scheduled] [--no-nominatim]` | One hourly pull. | Unsplash, at most 50 per rolling hour |
 
 The old commands `triplog fetch`, `triplog load` and `triplog report` are unchanged. `triplog load` still replaces `raw.unsplash_photos`, which the new tables do not depend on.
 
@@ -38,7 +38,10 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 
 - Cities are searched in pull order, skipping paused cities. Each is searched by its own name, never "Japan", with 30 results per page. The next page is kept in `ops.city_pull_state`.
 - Pending detail lookups run before a new search page. Each new photo gets one lookup. A 404 sets `detail_status = 'not_found'` and is never retried.
-- At most 45 Unsplash requests in any rolling hour, counted in `ops.api_requests` across runs. `--max-requests` can only lower this. A run also stops when Unsplash reports 0 requests left, and never retries.
+- At most 50 Unsplash requests in any rolling hour, counted in `ops.api_requests` across runs. `--max-requests` can only lower this. A run also stops when Unsplash reports 0 requests left, and never retries. A 403 or 429 stops the run with no retry. Anything else that uses the same Unsplash key, such as `triplog fetch`, shares the 50.
+- Scheduled runs start 1 hour apart, so the previous run's requests can still be inside the hour. When that count is at the limit, the run waits until a request turns 1 hour old and then carries on. The waits add up to at most 600 seconds per run, and the summary shows them as `waited_seconds`. If the wait would go past that, or Unsplash reports 0 requests left, the run stops as before.
+- A city stops after 3 search pages in a row with no usable photo (`MAX_EMPTY_PAGES_IN_A_ROW`). A page is usable if one of its photos is usable and filed under the searched city. A page with a photo still `pending` (no detail yet, or a place name waiting for Nominatim) is not empty and restarts the count. The rule is checked first in each step, before any request, on the current city only, using `core.photo_discoveries`. The run lists these cities in `stalled_cities`.
+- Photos found only by exhausted cities stay `pending` and are not looked up. If a later city's search finds one of them, the pull looks it up then.
 - A lock file (`<database>.pull.lock`) stops overlapping runs. A lock older than 2 hours is treated as left by a crashed run.
 - Coordinates decide the city, by point-in-polygon against the city boundaries. Photos outside every city that has a boundary are rejected as `outside_target_cities`.
 - A location that is only "Japan", in any language, is rejected as `country_only`. No location at all is `no_location`.
@@ -46,14 +49,15 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 - Spots use 50 m leader clustering with fixed anchors. Existing assignments are never changed.
 - SAMPLE photos (ids starting with SAMPLE, or rows loaded from `data/sample`) are rejected as `sample_data`. They never count toward a target and never render.
 - The pull never searches a city that has no boundary, because its photos could not be placed.
-- The pull stops once every city that is not paused has 100 rendered photos. A paused city counts as done.
+- The pull stops once every city that is not paused has 100 rendered photos or is `exhausted`. A paused city counts as done.
 
 ## Choices and deviations
 
 - The saved Kyoto search used 20 results per page. Its page 1 is searched again with 30 per page, so results 21 to 30 are not skipped. `next_search_page` stays 1 after the backfill.
 - Tokyo's boundary is the Tokyo Metropolis (OSM relation 1543125), which includes the islands, because Tokyo has no separate city boundary in OSM.
 - The city-centre point is the Nominatim centre of each city (default for an open question).
-- A city whose search runs out of pages is marked `exhausted`, and the pull moves on to the next city.
+- A city whose search runs out of pages, or that stops after 3 pages in a row with no usable photo, is marked `exhausted`, and the pull moves on to the next city. Such a city can end below 100 photos.
+- `--dry-run` also lists `cities_that_will_stop`, the cities the next run would stop from the stored pages, and leaves their photos out of `pending_detail_lookups`. It writes nothing.
 - Photos with a specific place name but no coordinates wait as `pending` until Nominatim is used. The backfill does not call Nominatim.
 - `boundaries` loads 14 city boundaries, and with `--districts` the 58 ward boundaries of Kyoto (11), Osaka (24) and Tokyo (23). The 11 cities added later get city boundaries only, even with `--districts`.
 

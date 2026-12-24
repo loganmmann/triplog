@@ -1,4 +1,7 @@
-"""The hourly pull: the cities in pull order, skipping paused ones, at most 45 Unsplash requests per rolling hour.
+"""The hourly pull: the cities in pull order, skipping paused ones, at most 50 Unsplash requests per rolling hour.
+
+A city stops after 3 search pages in a row with no usable photo. When only the rolling-hour count is at
+its limit, the run waits up to 10 minutes in total for the next request to free up.
 
     uv run python -m triplog.hourly                 # one run
     uv run python -m triplog.hourly --dry-run       # show the plan; no request, no write
@@ -32,7 +35,10 @@ from triplog.spots import assign_spots
 from triplog.validate import validate_all
 
 API_URL = "https://api.unsplash.com"
-MAX_REQUESTS_PER_HOUR = 45          # of Unsplash's 50; 5 kept in reserve
+MAX_REQUESTS_PER_HOUR = 50
+MAX_EMPTY_PAGES_IN_A_ROW = 3
+MAX_WAIT_SECONDS = 600
+WAIT_MARGIN_SECONDS = 0.1
 PER_PAGE = 30
 LOCK_STALE_AFTER = timedelta(hours=2)
 
@@ -81,6 +87,28 @@ class Budget:
         self.used_this_run = 0
         self.remaining_header: int | None = None
         self.stop_reason: str | None = None
+        self.waited = 0.0
+
+    def wait_for_slot(self) -> bool:
+        """Sleep until enough requests leave the rolling hour to free one, if that fits in the wait left.
+
+        Scheduled runs start exactly 1 hour apart, so the previous run's last requests are still inside
+        the hour for a few seconds or minutes. Stopping then would waste the whole run. Only the ledger
+        is waited for: a stop reason or an Unsplash header of 0 means more waiting would not help."""
+        if self.stop_reason or self.limit <= 0 or (self.remaining_header is not None and self.remaining_header <= 0):
+            return False
+        frees_at = self.connection.execute(
+            """select epoch(requested_at) from ops.api_requests where service = 'unsplash'
+               order by requested_at desc limit 1 offset ?""", [self.limit - 1],
+        ).fetchone()
+        if frees_at is None:
+            return False
+        seconds = max(frees_at[0] + 3600 - time.time() + WAIT_MARGIN_SECONDS, 0)
+        if seconds > MAX_WAIT_SECONDS - self.waited:
+            return False
+        time.sleep(seconds)
+        self.waited += seconds
+        return True
 
     def available(self) -> int:
         if self.stop_reason:
@@ -165,12 +193,61 @@ def cities_in_order(connection):
     ).fetchall()
 
 
-def pending_details(connection) -> list[str]:
+def cities_with_boundary(connection) -> set[str]:
+    return {r[0] for r in connection.execute("select city_id from core.cities where boundary is not null").fetchall()}
+
+
+def current_city(connection, with_boundary: set[str], skip=()):
+    return next(
+        (row for row in cities_in_order(connection)
+         if not row[4] and row[3] not in ("exhausted", "paused") and row[0] in with_boundary and row[0] not in skip),
+        None,
+    )
+
+
+def empty_pages_in_a_row(connection, city_id: str) -> int:
+    """Search pages newest first. A usable page resets the count. A page whose photos are still
+    pending (detail or place name not settled) is not empty and restarts the run of empty pages."""
+    pages = connection.execute(
+        """select bool_or(p.validation_status = 'usable' and p.assigned_city_id = d.city_id),
+                  bool_or(p.validation_status = 'pending')
+           from core.photo_discoveries d join core.photos p using (photo_id)
+           where d.city_id = ? group by d.search_page order by d.search_page desc""",
+        [city_id],
+    ).fetchall()
+    empty = 0
+    for usable, open_ in pages:
+        if usable:
+            break
+        empty = 0 if open_ else empty + 1
+        if empty >= MAX_EMPTY_PAGES_IN_A_ROW:
+            break
+    return empty
+
+
+def stalled_cities(connection, with_boundary: set[str]) -> list[str]:
+    """The cities the loop would stop now: the current one, then the next, and so on. Writes nothing."""
+    stopped: list[str] = []
+    while (city := current_city(connection, with_boundary, stopped)) and \
+            empty_pages_in_a_row(connection, city[0]) >= MAX_EMPTY_PAGES_IN_A_ROW:
+        stopped.append(city[0])
+    return stopped
+
+
+def pending_details(connection, stopping=()) -> list[str]:
+    """Photos found only by exhausted cities (or cities in `stopping`) stay pending and are not looked up."""
     return [
         r[0] for r in connection.execute(
             """select p.photo_id from core.photos p
                where p.detail_status = 'pending' and not starts_with(upper(p.photo_id), 'SAMPLE')
-               order by p.first_seen_at, p.photo_id"""
+                 and (not exists (select 1 from core.photo_discoveries d where d.photo_id = p.photo_id)
+                      or exists (select 1 from core.photo_discoveries d
+                                 left join ops.city_pull_state s on s.city_id = d.city_id
+                                 where d.photo_id = p.photo_id
+                                   and coalesce(s.state, '') <> 'exhausted'
+                                   and not list_contains(?::varchar[], d.city_id)))
+               order by p.first_seen_at, p.photo_id""",
+            [list(stopping)],
         ).fetchall()
     ]
 
@@ -182,12 +259,14 @@ def all_done(connection) -> bool:
 def dry_run(database: Path, limit: int) -> dict:
     with connect(database, read_only=True) as connection:
         used = requests_last_hour(connection)
+        stopping = stalled_cities(connection, cities_with_boundary(connection))
         plan = {
             "dry_run": True,
             "unsplash_requests_last_hour": used,
             "requests_allowed_now": max(limit - used, 0),
             "limit": limit,
-            "pending_detail_lookups": len(pending_details(connection)),
+            "pending_detail_lookups": len(pending_details(connection, stopping)),
+            "cities_that_will_stop": stopping,
             "cities": [
                 dict(zip(["city", "query", "next_page", "state", "target_met", "total_pages"], row))
                 for row in cities_in_order(connection)
@@ -217,7 +296,8 @@ def pull(
 
 
 def _pull_locked(database, limit, trigger, transport, nominatim_transport, use_nominatim, access_key):
-    summary = {"requests": 0, "search_pages": 0, "details_saved": 0, "not_found": 0, "new_photos": 0, "duplicates": 0}
+    summary = {"requests": 0, "search_pages": 0, "details_saved": 0, "not_found": 0, "new_photos": 0, "duplicates": 0,
+               "stalled_cities": []}
     with connect(database) as connection:
         if not table_exists(connection, "ops", "schema_migrations"):
             raise SystemExit("The database is not migrated. Run 'uv run python -m triplog.migrate' first.")
@@ -259,6 +339,7 @@ def _pull_locked(database, limit, trigger, transport, nominatim_transport, use_n
             if geocoder is not None:
                 geocoder.close()
             summary["requests"] = budget.used_this_run
+            summary["waited_seconds"] = round(budget.waited)
             connection.execute(
                 """update ops.pull_runs set finished_at = now(), status = ?, error_message = ?,
                        unsplash_requests = ?, search_pages = ?, details_saved = ?, new_photos = ?,
@@ -285,15 +366,21 @@ def _get(client, budget, path, params, endpoint, photo_id=None, city_id=None, pa
 
 
 def _work(connection, client, budget, run_id, summary, geocoder) -> str:
-    """Order: pending detail lookups first, then the next search page of the current city."""
-    with_boundary = {
-        r[0] for r in connection.execute("select city_id from core.cities where boundary is not null").fetchall()
-    }
+    """Order: stop a stalled current city, then pending detail lookups, then the next search page."""
+    with_boundary = cities_with_boundary(connection)
     while True:
         if all_done(connection):
             return "finished"
-        if budget.available() <= 0:
-            return "stopped_rate_limit" if budget.stop_reason is None else "stopped_error"
+        current = current_city(connection, with_boundary)
+        if current and empty_pages_in_a_row(connection, current[0]) >= MAX_EMPTY_PAGES_IN_A_ROW:
+            connection.execute(
+                "update ops.city_pull_state set state = 'exhausted', updated_at = now() where city_id = ?", [current[0]]
+            )
+            summary["stalled_cities"].append(current[0])
+            continue
+        while budget.available() <= 0:
+            if not budget.wait_for_slot():
+                return "stopped_rate_limit" if budget.stop_reason is None else "stopped_error"
 
         pending = pending_details(connection)
         if pending:
@@ -307,11 +394,6 @@ def _work(connection, client, budget, run_id, summary, geocoder) -> str:
             refresh_city_state(connection)
             continue
 
-        current = next(
-            (row for row in cities_in_order(connection)
-             if not row[4] and row[3] not in ("exhausted", "paused") and row[0] in with_boundary),
-            None,
-        )
         if current is None:
             return "finished"
         city_id, query, page, _, _, total_pages = current

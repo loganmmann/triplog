@@ -19,6 +19,10 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
 10. **For now, approximate photos count toward each city's 100.** Decided on 2026-12-20. This will be revisited once the map is built, if the stacked pins at each city centre look like a problem.
 11. **Until grading exists, the order photos were first seen decides which ones render.**
 
+24. **A city stops after 3 search pages in a row with no usable photo.** Decided on 2026-12-23. The city is marked `exhausted` and the pull moves on, so a city may stay below 100. A page whose photos are still waiting for a detail lookup or a place name does not count as empty.
+
+25. **The pull uses all 50 requests an hour.** Decided on 2026-12-23. The earlier limit of 45 kept 5 in reserve. Scheduled runs start 1 hour apart, so the previous run's requests can still count when the next run starts. The run now waits up to 10 minutes in total for them to age out. Before this change it stopped, and many runs made no request.
+
 ## Map design
 
 12. **The map is based on a light, paper-like design,** with no contour rings.

@@ -5,7 +5,8 @@ TripLog collects Unsplash photos of Japanese cities, starting with Kyoto, Osaka,
 - The pull works through the cities in pull order: Kyoto, then Osaka, then Tokyo, then the cities added later.
 - Cities added later stay paused. The pull skips paused cities.
 - Each city needs 100 rendered photos, with at most 10 photos per spot. A spot is a cluster of locations within 50 m.
-- The pull stops once every city that is not paused has 100 rendered photos.
+- A city stops early after 3 search pages in a row with no usable photo, so it can end below 100.
+- The pull stops once every city that is not paused has 100 rendered photos or has stopped early.
 - The map that will show the photos is not built yet.
 
 These files have more detail:
@@ -33,7 +34,7 @@ uv run python -m triplog.backfill
 
 ## Run the hourly pull
 
-To see what the next run would do, start with a dry run. A dry run makes no request and writes nothing.
+To see what the next run would do, start with a dry run. A dry run makes no request and writes nothing. It lists the cities that the next run will stop early under `cities_that_will_stop`.
 
 ```powershell
 uv run python -m triplog.hourly --dry-run
@@ -54,7 +55,7 @@ uv run python -m triplog.hourly
 
 The pull accepts these options:
 
-- `--max-requests N` lowers the limit of 45 Unsplash requests in any rolling hour.
+- `--max-requests N` lowers the limit of 50 Unsplash requests in any rolling hour. Anything else that uses the same Unsplash key, such as `triplog fetch`, shares those 50.
 - `--no-nominatim` skips the Nominatim lookup of place names.
 - `--scheduled` records the run as started by the scheduler.
 
