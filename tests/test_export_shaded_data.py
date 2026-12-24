@@ -69,6 +69,23 @@ def test_export_copies_the_boundary_file_unchanged_and_keeps_the_boundary_out_of
     assert [p["id"] for p in city["photos"]] == ["a"]
 
 
+def test_pulled_and_tagged_photo_reaches_the_json(bounded_db, tmp_path):
+    from test_tags import pull_photos
+
+    from triplog import tags
+
+    pull_photos(bounded_db)
+    tags.run(bounded_db)
+    boundaries = tmp_path / "city_boundaries.geojson"
+    boundaries.write_bytes(BOUNDARIES)
+    out = tmp_path / "page" / "shaded.json"
+    export_shaded_data.main(["--db", str(bounded_db), "--out", str(out), "--boundaries", str(boundaries)])
+    kyoto = next(c for c in json.loads(out.read_text(encoding="utf-8"))["cities"] if c["id"] == "kyoto")
+    by_id = {p["id"]: p for p in kyoto["photos"]}
+    assert (by_id["p1"]["time"], by_id["p1"]["subjects"]) == ("night", ["temples"])
+    assert (by_id["p2"]["time"], by_id["p2"]["subjects"]) == ("golden_hour", ["streets"])
+
+
 def test_exact_photos_use_the_spot_anchor_and_approximate_photos_use_the_city_centre():
     photos = [photo("exact", False, 1), photo("rough", True, 2)]
     data = export_shaded_data.build([CITY], photos)

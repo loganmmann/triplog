@@ -12,6 +12,7 @@ Run from the repository root.
 | `uv run python -m triplog.boundaries [--districts] [--from-dir DIR] [--missing-only]` | One-time load of city (and ward) boundaries from OpenStreetMap through Nominatim, at most 1 request per second, cached in `ops.geocode_cache`. `--from-dir` reads saved answers instead. `--missing-only` skips cities whose boundary is already stored, so Kyoto, Osaka and Tokyo are left unchanged. | Nominatim only |
 | `uv run python -m triplog.backfill [--data-dir data]` | Imports saved search and detail files, marks SAMPLE rows, copies `data/request_log.json`, validates and assigns spots. Safe to repeat. | none |
 | `uv run python -m triplog.hourly [--dry-run] [--max-requests N] [--scheduled] [--no-nominatim]` | One hourly pull. | Unsplash, at most 50 per rolling hour |
+| `uv run python -m triplog.tags [--dry-run] [--all]` | Tags photos with a saved detail: time of day and six subjects. Writes `core.photo_tags`, `core.photo_tag_matches` and `ops.tag_rules`. Skips photos whose text has not changed. `--all` retags every photo. | none |
 
 The old commands `triplog fetch`, `triplog load` and `triplog report` are unchanged. `triplog load` still replaces `raw.unsplash_photos`, which the new tables do not depend on.
 
@@ -31,6 +32,7 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 
 ## Later migrations
 
+- `0003_photo_tags.sql` adds `core.photo_tags`, `core.photo_tag_matches` and `ops.tag_rules`, and adds the tag columns to the end of `core.map_photos`. Tags are separate from the hourly pull: the pull does not write them, so photos it adds have no tags until `triplog.tags` runs. Untagged photos show a null `time_of_day` and false subjects in `core.map_photos`.
 - `0004_add_eleven_cities.sql` inserts the 11 cities named above, with pull order 4 to 14, the decided order, and the same limits as the first three. Their pull state starts as `paused` and stays paused until Logan's scheduled script starts their pulls. It only inserts rows and does not change Kyoto, Osaka or Tokyo. It is numbered 0004 because 0003 is the photo tags migration. The runner skips migration ids already recorded, so it also works on a database where 0003 is recorded.
 - The new cities have no boundary or centre until `boundaries --missing-only` runs.
 

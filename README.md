@@ -28,7 +28,7 @@ uv run python -m triplog.boundaries --districts
 uv run python -m triplog.backfill
 ```
 
-- `migrate` creates the database with schema v3.1.
+- `migrate` creates the database with schema v3.1, including the photo tag tables.
 - `boundaries` downloads the city outlines from OpenStreetMap through Nominatim. With `--districts`, it also downloads the ward outlines. Nominatim is free and needs no key.
 - `backfill` imports saved search and detail files from `data/raw`, if there are any. It makes no request.
 
@@ -60,6 +60,16 @@ The pull accepts these options:
 - `--scheduled` records the run as started by the scheduler.
 
 To run the pull every hour, follow [scheduler/README.md](scheduler/README.md).
+
+## Tag the photos
+
+Run the tag pass after the pulls and before the export. It reads the saved photo details, sets a time of day and subjects on each photo, and makes no API request.
+
+```powershell
+uv run python -m triplog.tags
+```
+
+Add `--dry-run` to see what would be written without writing it. The pull does not tag photos, so photos from a new pull stay untagged until you run this again.
 
 ## Check progress
 
