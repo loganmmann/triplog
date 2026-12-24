@@ -31,11 +31,14 @@ def detail(pid, name=None, city=None, country=None, lat=None, lon=None):
 
 
 class FakeUnsplash:
-    def __init__(self, pages, details, status_for=None):
+    def __init__(self, pages, details, status_for=None, total_pages=3, search_status=200, remaining=None):
         self.pages = pages          # {(query, page): [ids]}
         self.details = details      # {id: detail dict or 404}
         self.calls = []
         self.status_for = status_for or {}
+        self.total_pages = total_pages
+        self.search_status = search_status
+        self.remaining = remaining  # calls made so far -> X-Ratelimit-Remaining
 
     def __call__(self, request):
         assert "client-id" in request.headers.get("authorization", "").lower()
@@ -45,15 +48,21 @@ class FakeUnsplash:
             assert request.url.params["per_page"] == "30"
             self.calls.append(("search", query, page))
             ids = self.pages.get((query, page), [])
-            return httpx.Response(200, json={"total": 90, "total_pages": 3, "results": [search_result(i) for i in ids]})
+            if self.search_status != 200:
+                return httpx.Response(self.search_status, json={}, headers=self.headers())
+            body = {"total": 90, "total_pages": self.total_pages, "results": [search_result(i) for i in ids]}
+            return httpx.Response(200, json=body, headers=self.headers())
         pid = request.url.path.rsplit("/", 1)[-1]
         self.calls.append(("detail", pid))
         if pid in self.status_for:
-            return httpx.Response(self.status_for[pid], json={})
+            return httpx.Response(self.status_for[pid], json={}, headers=self.headers())
         body = self.details.get(pid, 404)
         if body == 404:
-            return httpx.Response(404, json={"errors": ["Couldn't find Photo"]})
-        return httpx.Response(200, json=body)
+            return httpx.Response(404, json={"errors": ["Couldn't find Photo"]}, headers=self.headers())
+        return httpx.Response(200, json=body, headers=self.headers())
+
+    def headers(self):
+        return {} if self.remaining is None else {"X-Ratelimit-Remaining": str(self.remaining(len(self.calls)))}
 
 
 def kyoto_detail(pid, n):
@@ -88,20 +97,18 @@ def test_city_order_pages_of_30_and_search_by_city_name(bounded_db):
         ).fetchall() == [("paused",)]
 
 
-def test_request_budget_is_45_per_rolling_hour_across_runs(bounded_db):
-    ids = [f"k{i:03d}" for i in range(200)]
-    pages = {("Kyoto", p): ids[(p - 1) * 30: p * 30] for p in range(1, 8)}
-    fake = FakeUnsplash(pages, {pid: kyoto_detail(pid, n) for n, pid in enumerate(ids)})
+def test_request_budget_is_50_per_rolling_hour_across_runs(bounded_db):
+    fake = kyoto_feed()
     first = run(bounded_db, fake)
-    assert first["requests"] == 45
-    assert len(fake.calls) == 45
+    assert first["requests"] == 50
+    assert len(fake.calls) == 50
     second = run(bounded_db, fake)
     assert second["requests"] == 0 and second["status"] == "stopped_rate_limit"
-    assert len(fake.calls) == 45
-    assert scalar(bounded_db, "select count(*) from ops.api_requests where service='unsplash'") == 45
+    assert len(fake.calls) == 50
+    assert scalar(bounded_db, "select count(*) from ops.api_requests where service='unsplash'") == 50
     age_requests(bounded_db)
     third = run(bounded_db, fake)
-    assert third["requests"] == 45
+    assert third["requests"] == 50
 
 
 def test_legacy_request_log_counts_toward_the_budget(bounded_db, tmp_path):
@@ -112,17 +119,17 @@ def test_legacy_request_log_counts_toward_the_budget(bounded_db, tmp_path):
     backfill(bounded_db, data)
     ids = [f"k{i:03d}" for i in range(60)]
     fake = FakeUnsplash({("Kyoto", 1): ids[:30], ("Kyoto", 2): ids[30:]}, {p: kyoto_detail(p, n) for n, p in enumerate(ids)})
-    assert run(bounded_db, fake)["requests"] == 5
+    assert run(bounded_db, fake)["requests"] == 10
 
 
 def test_max_requests_can_only_go_lower(bounded_db):
     fake = FakeUnsplash({("Kyoto", 1): ["a1"]}, {"a1": kyoto_detail("a1", 1)})
     assert run(bounded_db, fake, max_requests=1)["requests"] == 1
-    for bad in (46, 50, -1):
+    for bad in (51, 100, -1):
         with pytest.raises(ValueError):
             run(bounded_db, fake, max_requests=bad)
     with pytest.raises(SystemExit):
-        hourly.main(["--database", str(bounded_db), "--max-requests", "46"])
+        hourly.main(["--database", str(bounded_db), "--max-requests", "51"])
 
 
 def test_404_is_recorded_and_never_retried(bounded_db):
@@ -242,7 +249,7 @@ def test_dry_run_makes_no_request_and_writes_nothing(bounded_db, capsys):
     before = scalar(bounded_db, "select count(*) from ops.pull_runs")
     hourly.main(["--database", str(bounded_db), "--dry-run"])
     plan = json.loads(capsys.readouterr().out)
-    assert plan["dry_run"] is True and plan["requests_allowed_now"] == 45
+    assert plan["dry_run"] is True and plan["requests_allowed_now"] == 50
     assert scalar(bounded_db, "select count(*) from ops.pull_runs") == before
     assert scalar(bounded_db, "select count(*) from ops.api_requests") == 0
 
@@ -298,3 +305,257 @@ def test_migration_is_idempotent_and_additive(tmp_path):
     assert migrate(db) == []
     assert scalar(db, "select count(*) from raw.unsplash_photos") == 1
     assert scalar(db, "select count(*) from ops.schema_migrations") == 2
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    calls = []
+    monkeypatch.setattr(hourly.time, "sleep", calls.append)
+    return calls
+
+
+def give_boundary(db, city, lat, lon):
+    from conftest import box
+
+    with connect(db) as c:
+        c.execute(
+            """update core.cities set boundary = ST_Multi(ST_GeomFromGeoJSON(?)), boundary_source = 'nominatim_polygon',
+                   center_latitude = ?, center_longitude = ? where city_id = ?""",
+            [json.dumps(box(lat - 0.1, lat + 0.1, lon - 0.1, lon + 0.1)), lat, lon, city],
+        )
+
+
+def set_state(db, state, *cities):
+    with connect(db) as c:
+        c.execute("update ops.city_pull_state set state = ? where city_id in (select unnest(?))", [state, list(cities)])
+
+
+def seed_page(db, city, page, kind):
+    """One search page holding one photo. kind: usable, elsewhere (usable in another city), empty,
+    pending (detail not fetched) or saved_pending (place name waiting for Nominatim)."""
+    pid = f"{city}-p{page}"
+    assigned = {"usable": city, "elsewhere": "osaka" if city != "osaka" else "tokyo"}.get(kind)
+    usable = assigned is not None
+    place = ("Shuri Castle, Naha, Japan", "Naha", "Japan", "place_name_only") if kind == "saved_pending" else (None,) * 4
+    lat, lon = (None, None)
+    if usable:
+        lat, lon = (c + page * 0.002 for c in {"kyoto": (35.0, 135.7), "osaka": (34.6, 135.45), "tokyo": (35.7, 139.7),
+                                               "naha": (26.2, 127.7)}[assigned])
+    with connect(db) as c:
+        location = None
+        if usable:
+            c.execute(
+                """insert into core.locations (location_key, spot_key, city_id, latitude, longitude, geom,
+                       coordinate_source, coordinate_precision)
+                   values (?, ?, ?, ?, ?, ST_Point(?, ?), 'unsplash_photo', 'exact')""",
+                [pid, pid, assigned, lat, lon, lon, lat])
+            location = c.execute("select location_id from core.locations where location_key = ?", [pid]).fetchone()[0]
+        c.execute(
+            """insert into core.photos (photo_id, location_id, assigned_city_id, city_assignment_method, validation_status,
+                   rejection_reason, detail_status, unsplash_location_name, unsplash_location_city,
+                   unsplash_location_country, location_status, unsplash_latitude, unsplash_longitude)
+               values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [pid, location, assigned, "coordinates_boundary" if usable else None,
+             "usable" if usable else "rejected" if kind == "empty" else "pending",
+             "no_location" if kind == "empty" else None, "pending" if kind == "pending" else "saved",
+             *place[:3], "coordinates_only" if usable else place[3], lat, lon],
+        )
+        c.execute("insert into core.photo_discoveries (photo_id, city_id, search_page, result_position) values (?, ?, ?, 1)",
+                  [pid, city, page])
+
+
+def seed_history(db, city, kinds):
+    for page, kind in enumerate(kinds, start=1):
+        seed_page(db, city, page, kind)
+    with connect(db) as c:
+        c.execute("update ops.city_pull_state set state = 'active', next_search_page = ? where city_id = ?",
+                  [len(kinds) + 1, city])
+
+
+def japan_only(pid):
+    return detail(pid, "Japan", None, "Japan")
+
+
+def kyoto_feed(**kwargs):
+    ids = [f"k{i:03d}" for i in range(210)]
+    pages = {("Kyoto", p): ids[(p - 1) * 30: p * 30] for p in range(1, 8)}
+    return FakeUnsplash(pages, {pid: kyoto_detail(pid, n) for n, pid in enumerate(ids)}, total_pages=7, **kwargs)
+
+
+def naha_rows(db):
+    with connect(db, read_only=True) as c:
+        photos = c.execute("select photo_id, validation_status, rejection_reason, assigned_city_id, detail_status from core.photos where photo_id like 'naha-%' order by photo_id").fetchall()
+        state = c.execute(
+            "select state, next_search_page, pages_fetched from ops.city_pull_state where city_id = 'naha'").fetchone()
+    return photos, state
+
+
+def test_naha_like_history_stops_naha_without_a_request_and_starts_yokohama(bounded_db):
+    set_state(bounded_db, "exhausted", "kyoto", "osaka", "tokyo")
+    give_boundary(bounded_db, "naha", 26.2, 127.7)
+    give_boundary(bounded_db, "yokohama", 35.4, 139.6)
+    set_state(bounded_db, "waiting", "yokohama")
+    seed_history(bounded_db, "naha", ["usable"] * 3 + ["empty"] * 8 + ["pending"])
+    photos, _ = naha_rows(bounded_db)
+    fake = FakeUnsplash({}, {})
+    first = run(bounded_db, fake)
+    assert first["stalled_cities"] == ["naha"]
+    assert fake.calls == [("search", "Yokohama", 1)]
+    after_first = naha_rows(bounded_db)
+    assert after_first[0] == photos and after_first[1][0] == "exhausted"
+    second = run(bounded_db, fake)
+    assert second["stalled_cities"] == [] and len(fake.calls) == 1
+    assert naha_rows(bounded_db) == after_first
+
+
+def test_three_empty_pages_stop_a_live_run_and_the_next_city_starts(bounded_db):
+    pages = {("Kyoto", p): [f"e{p}"] for p in range(1, 10)}
+    fake = FakeUnsplash(pages, {f"e{p}": japan_only(f"e{p}") for p in range(1, 10)}, total_pages=20)
+    summary = run(bounded_db, fake)
+    assert [c for c in fake.calls if c[:2] == ("search", "Kyoto")] == [("search", "Kyoto", p) for p in (1, 2, 3)]
+    assert ("search", "Osaka", 1) in fake.calls
+    assert summary["stalled_cities"] == ["kyoto"]
+
+
+@pytest.mark.parametrize("history, stops", [
+    (["empty"] * 3, True),
+    (["usable", "empty", "empty", "empty"], True),
+    (["empty", "empty", "usable", "empty", "empty"], False),
+    (["usable", "empty", "elsewhere", "empty"], True),
+    (["empty", "empty", "saved_pending"], False),
+    (["empty", "empty", "saved_pending", "empty", "empty"], False),
+    (["empty", "empty", "empty", "saved_pending"], True),
+])
+def test_page_history_decides_whether_a_city_stops(bounded_db, history, stops):
+    seed_history(bounded_db, "kyoto", history)
+    fake = FakeUnsplash({}, {})
+    summary = run(bounded_db, fake, max_requests=1)
+    assert summary["stalled_cities"] == (["kyoto"] if stops else [])
+    assert fake.calls == [("search", "Osaka", 1) if stops else ("search", "Kyoto", len(history) + 1)]
+
+
+def test_pages_with_pending_details_keep_the_city_going_until_the_lookups_say_unusable(bounded_db):
+    seed_history(bounded_db, "kyoto", ["empty", "empty", "pending"])
+    fake = FakeUnsplash({}, {"kyoto-p3": japan_only("kyoto-p3")})
+    summary = run(bounded_db, fake, max_requests=5)
+    assert fake.calls == [("detail", "kyoto-p3"), ("search", "Osaka", 1), ("search", "Tokyo", 1)]
+    assert summary["stalled_cities"] == ["kyoto"]
+
+
+@pytest.mark.parametrize("kind", ["paused", "target_met"])
+def test_paused_and_target_met_cities_are_not_judged(bounded_db, kind):
+    seed_history(bounded_db, "kyoto", ["usable", "empty", "empty", "empty"])
+    set_state(bounded_db, "exhausted", "osaka", "tokyo")
+    if kind == "paused":
+        set_state(bounded_db, "paused", "kyoto")
+    else:
+        from triplog.spots import assign_spots
+
+        with connect(bounded_db) as c:
+            c.execute("update core.cities set target_usable_photos = 1 where city_id = 'kyoto'")
+            assign_spots(c)
+        assert scalar(bounded_db, "select target_met from ops.city_progress where city_id = 'kyoto'")
+    fake = FakeUnsplash({}, {})
+    summary = run(bounded_db, fake)
+    assert summary["status"] == "nothing_to_do" and summary["stalled_cities"] == [] and fake.calls == []
+    assert scalar(bounded_db, "select state from ops.city_pull_state where city_id = 'kyoto'") != "exhausted"
+
+
+def test_a_skipped_pending_photo_is_looked_up_when_a_later_city_finds_it(bounded_db):
+    seed_history(bounded_db, "kyoto", ["pending", "empty", "empty", "empty"])
+    osaka = detail("kyoto-p1", "Osaka Castle, Osaka, Japan", "Osaka", "Japan", 34.6873, 135.5262)
+    fake = FakeUnsplash({("Osaka", 1): ["kyoto-p1"]}, {"kyoto-p1": osaka})
+    run(bounded_db, fake, max_requests=2)
+    assert fake.calls == [("search", "Osaka", 1), ("detail", "kyoto-p1")]
+    assert scalar(bounded_db, "select assigned_city_id from core.photos where photo_id = 'kyoto-p1'") == "osaka"
+
+
+def test_a_city_that_runs_out_of_pages_still_gets_its_last_details(bounded_db):
+    ids = [f"k{i}" for i in range(6)]
+    details = {p: kyoto_detail(p, n) for n, p in enumerate(ids)}
+    fake = FakeUnsplash({("Kyoto", 1): ids[:3], ("Kyoto", 2): ids[3:]}, details, total_pages=2)
+    summary = run(bounded_db, fake)
+    assert sorted(c[1] for c in fake.calls if c[0] == "detail") == ids
+    assert scalar(bounded_db, "select state from ops.city_pull_state where city_id = 'kyoto'") == "exhausted"
+    assert summary["stalled_cities"] == []
+
+
+def test_the_stop_rule_applies_with_no_request_budget(bounded_db):
+    seed_history(bounded_db, "kyoto", ["empty"] * 3)
+    fake = FakeUnsplash({}, {})
+    summary = run(bounded_db, fake, max_requests=0)
+    assert fake.calls == [] and summary["stalled_cities"] == ["kyoto"]
+    assert scalar(bounded_db, "select state from ops.city_pull_state where city_id = 'kyoto'") == "exhausted"
+
+
+def test_dry_run_names_the_cities_that_will_stop_and_stays_read_only(bounded_db):
+    seed_history(bounded_db, "kyoto", ["pending", "empty", "empty", "empty"])
+    runs = scalar(bounded_db, "select count(*) from ops.pull_runs")
+    plan = hourly.dry_run(bounded_db, 50)
+    assert plan["cities_that_will_stop"] == ["kyoto"] and plan["pending_detail_lookups"] == 0
+    assert scalar(bounded_db, "select state from ops.city_pull_state where city_id = 'kyoto'") == "active"
+    assert scalar(bounded_db, "select count(*) from ops.pull_runs") == runs
+
+
+@pytest.mark.parametrize("remaining, expected", [
+    (lambda n: max(30 - n, 0), 30),
+    (None, 50),
+    (lambda n: 1000, 50),
+])
+def test_requests_follow_the_smaller_of_the_ledger_and_the_header(bounded_db, remaining, expected):
+    summary = run(bounded_db, kyoto_feed(remaining=remaining))
+    assert summary["requests"] == expected
+    assert summary["status"] == "stopped_rate_limit"
+
+
+@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("where", ["search", "detail"])
+def test_403_and_429_stop_the_run_after_one_request(bounded_db, monkeypatch, capsys, status, where):
+    if where == "search":
+        fake = FakeUnsplash({}, {}, search_status=status)
+    else:
+        seed_history(bounded_db, "kyoto", ["pending"])
+        fake = FakeUnsplash({}, {}, status_for={"kyoto-p1": status})
+    real_pull = hourly.pull
+    monkeypatch.setattr(hourly, "pull", lambda database, **kw: real_pull(
+        database, transport=httpx.MockTransport(fake), access_key="fake-key", **kw))
+    hourly.main(["--database", str(bounded_db), "--no-nominatim"])
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["status"] == "stopped_rate_limit" and summary["requests"] == 1
+    assert len(fake.calls) == 1
+
+
+def seed_ledger(db, count, age_seconds):
+    with connect(db) as c:
+        c.execute(
+            """insert into ops.api_requests (service, endpoint, requested_at)
+               select 'unsplash', 'search_photos', now() - ?::interval from range(?)""",
+            [f"{age_seconds} seconds", count],
+        )
+
+
+def test_the_run_waits_for_the_slot_the_previous_run_still_holds(bounded_db, monkeypatch, sleeps):
+    seed_ledger(bounded_db, 50, 59 * 60 + 30)
+
+    def sleep_and_age(seconds):
+        sleeps.append(seconds)
+        with connect(bounded_db) as c:
+            c.execute("update ops.api_requests set requested_at = requested_at - ?::interval", [f"{seconds} seconds"])
+
+    monkeypatch.setattr(hourly.time, "sleep", sleep_and_age)
+    summary = run(bounded_db, kyoto_feed())
+    assert summary["requests"] == 50
+    assert len(sleeps) == 1 and 20 < sleeps[0] < 31
+    assert summary["waited_seconds"] == round(sleeps[0])
+
+
+@pytest.mark.parametrize("old_requests, age_seconds, remaining, expected", [
+    (50, 30 * 60, None, 0),
+    (49, 59 * 60 + 30, lambda n: 0, 1),
+])
+def test_no_wait_when_the_slot_is_too_far_away_or_the_header_says_zero(
+        bounded_db, sleeps, old_requests, age_seconds, remaining, expected):
+    seed_ledger(bounded_db, old_requests, age_seconds)
+    summary = run(bounded_db, kyoto_feed(remaining=remaining))
+    assert summary["requests"] == expected and summary["status"] == "stopped_rate_limit"
+    assert sleeps == [] and summary["waited_seconds"] == 0
