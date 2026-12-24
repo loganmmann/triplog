@@ -1,0 +1,604 @@
+# Cloud pipeline design
+
+Status: proposed, not built. Prices and limits were checked on 2026-12-23. No cloud account or resource exists yet.
+
+TripLog runs on one Windows PC today. This design moves the hourly pull to AWS, moves the data models to Databricks, and puts the map on a public site that updates every hour.
+
+The main choices are:
+
+- One Lambda function makes every Unsplash request and owns the request budget.
+- Amazon S3 keeps every raw response. If Databricks loses its data, the tables can be rebuilt from S3 without a new request.
+- Databricks reads S3 through a Unity Catalog external location, if a short test shows that Free Edition allows it. If the test fails, Lambda pushes the files into a Databricks volume.
+- The pull leaves a city after 3 search pages in a row with no usable photo.
+- The Windows task stays on until 7 days of replayed data match.
+
+## How it works today
+
+One command, `python -m triplog.hourly`, does the whole job. `scheduler/run_hourly.ps1` starts it every hour.
+
+1. The run takes a lock file, then counts the last hour's requests in `ops.api_requests`. The limit is 45 of Unsplash's 50.
+2. It looks up the details of every pending photo, oldest first.
+3. When no photo is pending, it searches the next page of the first city in `pull_order` that still needs photos. It skips cities that are `paused` or `exhausted`.
+4. `src/triplog/validate.py` assigns each photo to a city by its coordinates. `src/triplog/spots.py` groups locations within 50 m. Both run after each detail lookup and again at the end of the run.
+5. `web-shaded/export_shaded_data.py` writes `data/shaded.json` and `data/city_boundaries.geojson`. Nothing in the repository schedules this script.
+
+Migration `0004_add_eleven_cities.sql` is on `main`. It added 11 cities as `paused`, with pull order 4 to 14. Logan's own script starts them. The cloud version must keep that rule.
+
+### Three gaps to close first
+
+The repository cannot rebuild the live map on its own yet. These gaps block the move:
+
+- **Photo tags are not on `main`.** `export_shaded_data.py` stops if `core.map_photos` has no tag columns. Migration 0003 and its tagging code add those columns, and neither is in the repository.
+- **The boundary file has no builder.** The export copies `city_boundaries.geojson` from a folder outside the repository. No script in the repository creates that file.
+- **City names live in code.** `src/triplog/places.py` and `src/triplog/boundaries.py` hold hard-coded city lists. Lambda and Databricks would each need the same lists.
+
+## Target design
+
+```mermaid
+flowchart LR
+	unsplash[Unsplash API] --> pull
+	nominatim[Nominatim] --> pull
+	sched[EventBridge Scheduler, hourly] --> pull[Lambda: triplog-pull]
+	pull --> raw[(S3 data bucket: raw and state)]
+	raw --> job[Databricks job: dbt]
+	job --> handoff[(S3 data bucket: handoff)]
+	handoff --> pub[Lambda: triplog-publish]
+	handoff -. city feedback .-> pull
+	pub --> site[(S3 site bucket)]
+	site --> cf[CloudFront] --> browser[Browser]
+	images[images.unsplash.com] --> browser
+```
+
+A normal hour looks like this. The minutes are a starting plan, not measurements.
+
+| Minute | Step |
+| --- | --- |
+| 0 | EventBridge Scheduler starts `triplog-pull`. |
+| 0 to 10 | Lambda makes up to 45 requests and writes each response to S3. |
+| 15 | The Databricks job loads new files, runs dbt, and writes the map files to `handoff/`. |
+| About 25 | `triplog-publish` checks the files and copies them to the site bucket. |
+| About 30 | Visitors get the new map data. |
+
+This design adds one part to the approved shape: a second small Lambda function, `triplog-publish`. It has two jobs. It stops a broken file from reaching the site, and it sets the `Cache-Control` header that CloudFront needs. It also means Databricks never gets write access to the public site.
+
+### The two buckets
+
+| Bucket | Prefix | Contents | Written by |
+| --- | --- | --- | --- |
+| `triplog-data-<account-id>` | `raw/` | One JSON object per API response, never changed | `triplog-pull` |
+| `triplog-data-<account-id>` | `state/` | The request ledger, pull state, and run lock | `triplog-pull` |
+| `triplog-data-<account-id>` | `handoff/` | Map files and `city_feedback.json` | Databricks |
+| `triplog-site-<account-id>` | all | HTML, JavaScript, and `data/` | Site deploy and `triplog-publish` |
+
+Both buckets block public access. Visitors reach the site only through CloudFront.
+
+## 1. Components and costs
+
+The estimates assume 730 hourly runs a month, all at the full 45 requests. That is the most expensive case. When every active city is finished, the pull makes no Unsplash request and most of the S3 cost stops.
+
+| Component | What it does | Free limit | Estimated use | Estimated cost a month |
+| --- | --- | --- | --- | --- |
+| [EventBridge Scheduler](https://aws.amazon.com/eventbridge/pricing/) | Starts the pull | 14,000,000 invocations a month | 730 | $0 |
+| [Lambda](https://aws.amazon.com/lambda/pricing/) | Pulls photos and publishes files | 1,000,000 requests and 400,000 GB-seconds a month | About 1,500 requests and 115,000 GB-seconds | $0 |
+| [S3](https://aws.amazon.com/s3/pricing/) | Stores raw data, state, and the site | None assumed after credits end | About 41,000 writes and 0.3 GB of new raw data | About $0.25 |
+| [CloudFront](https://aws.amazon.com/cloudfront/faqs/) | Serves the site over HTTPS | 1 TB out and 10,000,000 requests a month | Far below the limit | $0 |
+| [Parameter Store](https://aws.amazon.com/systems-manager/pricing/) | Holds the Unsplash key | Standard parameters have no charge | 1 or 2 parameters | $0 |
+| [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/) | Logs and failure alarms | 5 GB of logs and 10 alarms a month | Far below the limit | $0 |
+| [AWS Budgets](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/) | Sends a cost alert | Budget alerts are free | 1 budget | $0 |
+| [Databricks Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) | Runs dbt and stores the tables | No charge, with a usage quota | 24 short job runs a day | $0 |
+
+**How the Lambda estimate works.** The pull uses 256 MB and may wait up to 10 minutes for request slots. That gives 730 x 600 seconds x 0.25 GB, or 109,500 GB-seconds. Publishing adds about 5,500.
+
+**How the S3 estimate works.** The rates are for Ohio (`us-east-2`) from the [AWS price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-2/index.csv): $0.005 per 1,000 writes, $0.0004 per 1,000 reads, and $0.023 per GB a month.
+
+- Raw responses take 45 x 730, or 32,850 writes. That is about $0.16.
+- State, handoff, and site files take about 8,000 writes. That is about $0.04.
+- Reads, file listings, and storage add about $0.03 to $0.05 at first. Storage grows by less than 1 cent a month.
+
+This is above "a few cents" while the pull runs at full speed. It falls to a few cents after the active cities finish. One file per run would cut the writes to about 730, but a crash could then lose up to 45 paid-for requests. Keep one file per response.
+
+### The AWS account plan matters
+
+AWS changed its free tier in July 2025. A new customer gets $100 in credits and can [earn up to $100 more](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html). There are two account plans:
+
+- **Free plan.** You pay nothing. The account closes after 6 months or when the credits run out, whichever is first. You then have 90 days to upgrade before AWS deletes the content.
+- **Paid plan.** You get the same credits, and the account stays open. You pay for use above the credits and the always-free limits.
+
+Start on the Free plan for the build. Upgrade to the Paid plan before the site goes live, or the site will disappear when the plan ends.
+
+CloudFront also has a [flat-rate Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) at $0 with no overage charges and 5 GB of S3 storage credits. It allows 1 million requests and 100 GB a month. AWS says an account that is "using AWS Free Tier" is not eligible. Start with the pay-as-you-go free tier, and look at the flat-rate plan after the account moves to the Paid plan.
+
+### Databricks Free Edition limits
+
+The [limitations page](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) sets these rules:
+
+- Compute is serverless only, with one `2X-Small` SQL warehouse and at most 5 job tasks at the same time.
+- If the account goes over its quota, compute stops for the rest of the day. In extreme cases, it stops for the rest of the month. The data stays.
+- The page does not publish the quota as a number. Nobody can confirm from the docs that 24 job runs a day fit.
+- There is no support or service-level agreement, and commercial use is not allowed.
+- Databricks may delete an account that is inactive for a long time.
+
+These limits are why S3 holds the lasting copy. If the job hits its quota, the pull still collects photos, and the site keeps its last good map. If hourly runs use too much quota, run the job every 3 hours.
+
+## 2. Can Databricks Free Edition reach S3?
+
+**It probably can, but the docs do not say so directly.** Test it before you build on it.
+
+### What the docs confirm
+
+- Free Edition [restricts outbound internet access](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) to "a limited set of trusted domains". It has no private networking and no security customization, so you cannot add a domain.
+- A Databricks workspace can read and write your own S3 bucket through a [Unity Catalog external location](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/). It uses an IAM role, not stored AWS keys.
+- In the general [network policy docs](https://docs.databricks.com/aws/en/security/network/serverless-network-security/network-policies), restricted mode still allows external locations. The bucket must be in the same region as Unity Catalog. Those docs cover an Enterprise feature, so they do not prove what Free Edition does.
+- The Free Edition page lists "custom workspace storage locations" as unsupported. That setting is where the workspace keeps its own files. It is not the same thing as an external location, which the page does not mention.
+- Free Edition has no account console. The setup steps need only workspace or metastore privileges, not the account console.
+
+### What is uncertain
+
+- No Databricks page states that external locations work, or do not work, in Free Edition.
+- One [user's walkthrough from June 2025](https://www.linkedin.com/pulse/adding-free-storage-your-databricks-account-dr-alan-dennis-bno8e) reports success. The automatic Quickstart failed, and the manual setup worked. This is one report, not an official source.
+- Databricks [does not publish the list of trusted domains](https://community.databricks.com/t5/databricks-free-edition-help/whitelist-for-outbound-network-access/td-p/146591). Do not plan on direct S3 calls from Python with `boto3`.
+- An instance profile is not an option here. It attaches to classic compute, and Free Edition has only serverless compute.
+
+### The test
+
+Run this test before any other cloud work.
+
+1. Read the region under the workspace name in Databricks.
+2. Create the data bucket in that same region.
+3. Create the external location with the [automated setup](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/automatedsetups3). If it fails, use the [manual setup](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/s3-external-location-manual).
+4. Read one JSON file from `raw/` with `read_files`.
+5. Write one file to `handoff/` through an external volume.
+6. Repeat steps 4 and 5 from a scheduled job, not from a notebook.
+
+The direct path passes only if step 6 works. The job then needs no AWS key, and AWS needs no Databricks token.
+
+### The fallback
+
+If the test fails, Lambda moves the files. These calls go into Databricks, so the outbound limit does not apply to them.
+
+1. `triplog-pull` writes each response to S3 as before. It then uploads the same file to a managed volume with the [Files API](https://docs.databricks.com/api/workspace/files/upload), `PUT /api/2.0/fs/files/Volumes/...`.
+2. It starts the job with [`run-now`](https://docs.databricks.com/api/workspace/jobs/runnow) and passes the run ID as the `idempotency_token`. A repeated call then starts no second job.
+3. The job reads the volume, runs dbt, and writes the map files to a second volume.
+4. A second schedule starts `triplog-publish` at minute 40. It downloads the files through the Files API and writes them to S3.
+
+The fallback needs a Databricks token in AWS. Section 6 covers it. The Files API works with Unity Catalog volumes in general, and the Free Edition page does not list it as unsupported. Test it in the same session as S3.
+
+## 3. Schema and dbt models on Databricks
+
+### What dbt does today
+
+The dbt project is thin. `core_photos.sql`, `map_photos.sql`, and `city_progress.sql` select from tables and views that already exist. The real logic is in two other places:
+
+- The SQL views in `migrations/0002_v3_1_schema.sql`, such as `core.photo_render_status` and `core.map_photos`.
+- The Python in `validate.py`, `spots.py`, `places.py`, and `ingest.py`.
+
+Moving to Databricks means that this logic becomes dbt models. That is the largest piece of work in this design.
+
+### What stays the same
+
+- The three schemas, `raw`, `core`, and `ops`, and their table names.
+- The rules in `docs/decisions.md`: coordinates decide the city, 100 rendered photos per city, 10 per spot, and a 50 m spot radius.
+- One row per photo, keyed by `photo_id`.
+- No foreign keys inside `core`. dbt tests already check those links.
+- The shape of `shaded.json`, so `web-shaded/js/app.js` does not change.
+
+### What changes
+
+| Topic | DuckDB today | Databricks |
+| --- | --- | --- |
+| Names | `core.photos` | `triplog.core.photos`. Unity Catalog adds a catalog level. |
+| Storage | One `triplog.duckdb` file | Managed Delta tables |
+| Keys | Primary keys and unique rules are enforced | [Primary, foreign, and unique keys are not enforced](https://docs.databricks.com/aws/en/tables/constraints). dbt `unique` tests must do it. |
+| Checks | `CHECK` is enforced | `CHECK` is enforced on Delta tables |
+| Row numbers | Sequences, such as `core.seq_spot` | Keys built from the data, such as `location_key` |
+| Indexes | RTREE and ordinary indexes | None. The tables are small. |
+| JSON | `json` type | `STRING` for the untouched body, parsed in staging models |
+| Writes | Row-by-row Python updates | `MERGE` in dbt incremental models |
+
+If Free Edition does not allow a `triplog` catalog, use the workspace's default catalog. Set the name once, as a dbt variable.
+
+dbt joins the default schema and the custom schema into one name, such as `dev_core`. Override [`generate_schema_name`](https://docs.getdbt.com/docs/build/custom-schemas) so that production uses `core` and not a joined name.
+
+### SQL that needs a rewrite
+
+| DuckDB | Databricks | Used in |
+| --- | --- | --- |
+| `select * exclude (a)` | `select * except (a)` | `photos_classified.sql`, `photos_with_location.sql` |
+| `select * replace (...)` | Name the columns | `stg_unsplash_photos.sql` |
+| `starts_with(a, b)` | `startswith(a, b)` | `core_photos.sql`, `map_photos.sql`, `stg_api_responses.sql` |
+| `list_filter`, `list_transform` | `filter`, `transform` | `photos_classified.sql` |
+| `strip_accents` | No direct match. Keep it in Python. | `photos_classified.sql` |
+| `ST_Distance_Sphere` | `st_distancesphere` | `spots.py` |
+
+`qualify` and `count(...) filter (where ...)` work in both.
+
+Three models, `stg_unsplash_photos`, `photos_with_location`, and `photos_classified`, belong to the earlier Kyoto pipeline. They read `raw.unsplash_photos`, which the current tables do not use. Leave those three models behind.
+
+### Geometry
+
+Databricks has the spatial functions that TripLog needs, and `GEOMETRY` support is [generally available](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-st-geospatial-functions-alpha). The [`GEOMETRY` type](https://docs.databricks.com/aws/en/sql/language-manual/data-types/geometry-type) works in Databricks SQL and in Databricks Runtime 17.1 or later. The Free Edition page does not list it as unsupported. Confirm it with one query during the S3 test.
+
+- Store boundaries as `GEOMETRY(4326)`. A `GEOMETRY(ANY)` column cannot be saved in a table.
+- Move them as WKB, a standard binary format. DuckDB writes it with `ST_AsWKB`, and Databricks reads it with [`st_geomfromwkb`](https://docs.databricks.com/aws/en/sql/language-manual/functions/st_geomfromwkb).
+- Keep the city check as `st_covers(boundary, st_point(longitude, latitude, 4326))`. Longitude goes first, as it does today.
+- Do not use H3. H3 divides the map into hexagons, so points near a city edge could land in the wrong city. TripLog has 14 boundaries and does not need that speed.
+
+DuckDB and Databricks may use a slightly different Earth radius for sphere distance. A pair of points almost exactly 50 m apart could change groups. Load the existing spots with their fixed anchors, and compare any difference by hand.
+
+### The new model layout
+
+| Layer | Models | Replaces |
+| --- | --- | --- |
+| Staging | `stg_api_responses`, `stg_photo_details`, `stg_search_results` | `ingest.py` |
+| Core | `photo_places` (Python), `photos`, `locations`, `spots` (Python), `photo_tags` | `places.py`, `validate.py`, `spots.py`, and the tagging code |
+| Serving | `photo_render_status`, `map_photos`, `city_progress`, `page_yield`, `map_export` | The views in migration 0002 and `export_shaded_data.py` |
+
+Two models stay in Python because SQL suits them badly. `photo_places` cleans accents and Japanese text. `spots` depends on order, because each location joins an existing spot or starts a new one. dbt supports [Python models](https://docs.getdbt.com/docs/build/python-models), and dbt-databricks can run them on [serverless compute](https://docs.getdbt.com/reference/resource-configs/databricks-configs).
+
+Two orderings must survive the move. `first_seen_at` decides which photos render. `created_at` decides which location starts a spot.
+
+### DuckDB stays for local work
+
+Keep DuckDB as the `dev` target in `dbt/profiles.yml`, and add a `prod` target for Databricks. Small macros choose the right function name for each target. A change can then be tested on a laptop with no Databricks quota.
+
+There are two limits. The `dev` target should use a small test database, never the live file. A pass on DuckDB does not prove a pass on Databricks, so run `dbt build` against a `dev` catalog schema before each release.
+
+In production, the job's [dbt task](https://docs.databricks.com/aws/en/jobs/dbt) runs the SQL on the one SQL warehouse. Databricks gives the task its own access token. The task can take the dbt project from Git or from a workspace folder. During the tests in section 2, check that Free Edition can reach the private GitHub repository. If it cannot, copy the project to a workspace folder on each release.
+
+## 4. State, duplicates, and the request budget
+
+### Who owns what
+
+Each piece of state has one writer.
+
+| State | Today | Cloud home | Only writer |
+| --- | --- | --- | --- |
+| Request ledger | `ops.api_requests` | `state/request_ledger.json` | `triplog-pull` |
+| Next page, city state, and pending lookups | `ops.city_pull_state`, `core.photos` | `state/pull_state.json` | `triplog-pull` |
+| Run lock | `<database>.pull.lock` | `state/run.lock` | `triplog-pull` |
+| Raw responses | `raw.api_responses` | `raw/` in S3, copied to a Delta table | `triplog-pull` |
+| Place-name answers | `ops.geocode_cache` | `raw/nominatim/` | `triplog-pull` |
+| City, spot, and render results | `core` tables and views | Delta tables | Databricks |
+| Rendered count and usable photos per page | `ops.city_progress` | `handoff/city_feedback.json` | Databricks |
+
+A person starts a paused city with a small command that changes `pull_state.json` while it holds the run lock. That command replaces the script that starts paused cities today.
+
+The pull reads the feedback file at the start of each run. The file is usually one hour old. A city can therefore collect about one extra hour of photos after it reaches 100. The render limit hides the extras, and nothing is lost.
+
+Nominatim calls move to Lambda, because Databricks may not reach that site. The [Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/) allows at most 1 request a second and requires an identifying User-Agent. The current code follows both rules.
+
+### The request budget
+
+Unsplash allows [50 requests an hour in demo mode](https://unsplash.com/documentation#rate-limiting). TripLog uses at most 45 in any rolling hour. There is no required gap between requests.
+
+1. Before the first request, the run reserves its free slots in `request_ledger.json`.
+2. The write uses an [S3 conditional write](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). If another run changed the file first, S3 refuses the write, and the run reads the file again.
+3. The run makes its requests, then replaces the reservation with the real request times.
+4. If the run crashes, the unused slots still count as spent until they are an hour old. The mistake is always on the safe side.
+5. The run also stops when `X-Ratelimit-Remaining` reaches 0, or on a 403 or 429 response. It never repeats a failed request in the same run.
+
+An hourly schedule has one timing problem. If a run starts a few seconds early, the last run's requests still count. The run then waits for slots to free up, for at most 10 minutes. With no wait, it could skip most of the hour.
+
+After cutover, no other process may use the same Unsplash key. The ledger cannot see requests that it did not make.
+
+### Why a retry is safe
+
+AWS can start the same run twice. [EventBridge Scheduler delivers at least once](https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html), and [Lambda retries a failed asynchronous run](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html) two more times by default. Set the Lambda retry count to 0. The next hour is the retry.
+
+| Step | What makes a repeat safe |
+| --- | --- |
+| Start a run | The run ID is the [scheduled time](https://docs.aws.amazon.com/scheduler/latest/UserGuide/managing-schedule-context-attributes.html) that Scheduler passes in. A repeat has the same ID. |
+| Save a response | The S3 key comes from the run ID and the photo or page. A repeat finds the object and skips that request. |
+| Recover from a crash | Each run lists the last run's files and marks those photos as done before it asks for more. |
+| Load raw files | [`COPY INTO`](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/copy-into/) skips files that it already loaded. |
+| Update photos | [`MERGE`](https://docs.databricks.com/aws/en/delta/merge) on `photo_id`. The newest saved detail wins, and `first_seen_at` never changes. |
+| Update discoveries | `MERGE` on `photo_id`, `city_id`, and `search_page`, the same rule as today. |
+| Publish | The publisher writes the same content to the same key. |
+
+The raw keys look like this:
+
+```text
+raw/dt=2026-12-23/run=20261223T200000Z/search_photos/naha/page=0027.json
+raw/dt=2026-12-23/run=20261223T200000Z/photo_detail/<photo_id>.json
+raw/nominatim/place_name/<sha256-of-normalized-name>.json
+```
+
+Each file wraps the unchanged response body with the request details, such as the status, the rate-limit headers, and the time. The Unsplash key is never in the file. The date folder lets the job list only recent days, which keeps the S3 listing cost low.
+
+### Overlapping runs
+
+Lambda has a setting called reserved concurrency. Set to 1, it stops two copies from running at once. A new AWS account may not allow it. [Lambda keeps 100 units unreserved](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html), and [new accounts start with a reduced limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html). If the setting is refused, ask AWS for a higher limit.
+
+Do not rely on that setting alone. The `state/run.lock` file and the conditional ledger write must also stop a second run. Give the function a 14-minute limit and let the lock expire after 15 minutes. A crashed run then cannot block the next hour. On the Databricks side, set the job's maximum concurrent runs to 1.
+
+## 5. A stop rule for cities like Naha
+
+### What went wrong
+
+Naha's first pages were good. Pages 1 and 2 had 28 usable photos each, and page 3 had 11. Pages 5 to 26 had about 2 usable photos in about 660 results. Unsplash's loose search returned photos from India, Nepal, and Pakistan.
+
+Each page costs 1 search and up to 30 detail lookups. Those 22 pages used up to 682 requests, or about 15 hours of budget. The current code leaves a city only when it reaches 100 photos or when the search runs out of pages. Naha met neither condition.
+
+### The rule
+
+**After 3 search pages in a row with no usable photo, mark the city `exhausted` and move to the next city.**
+
+- A page counts as empty when every photo on it has a final result and none is `usable` for the searched city.
+- A photo still waiting for a detail lookup or a Nominatim answer keeps the page open.
+- One usable photo sets the count back to 0.
+- The city keeps the photos it has. The map shows them.
+- The rule never touches a `paused` city.
+- A new `stop_reason` field records `no_usable_pages` or `no_more_pages`. Someone can then see why the city stopped and restart it.
+
+### Why 3
+
+This table shows the chance of an empty streak at different success rates. It is an estimate that treats each result as independent.
+
+| Share of results that are usable | 1 empty page | 2 in a row | 3 in a row |
+| --- | --- | --- | --- |
+| 10% | 4.2% | 0.2% | 0.01% |
+| 5% | 21% | 4.6% | 1.0% |
+| 1% | 74% | 55% | 40% |
+| 0.3%, Naha's late pages | 91% | 83% | 76% |
+
+At 3 pages, a city that still yields 5% has only about a 1% chance of a false stop at any given point. With 2 pages, that chance is almost 5 times higher. A limit of 5 pages would cost up to 62 more requests per weak city, which is more than an hour of budget.
+
+For Naha, the rule would have stopped at page 7 if pages 5 to 7 were empty. That costs 93 requests and saves about 589, or 13 hours. If the 2 good photos fell in the worst places, it would have stopped by page 13.
+
+### Where the check runs
+
+The check runs in `triplog-pull`, just before it chooses the next search page. dbt's `page_yield` model counts the usable photos on each page and sends the counts in `city_feedback.json`. The pull may fetch at most one page beyond the last judged page. The feedback delay can therefore waste one more page.
+
+The same rule fits today's code. It would go in `_work` in `src/triplog/hourly.py`, before the `/search/photos` request. That fix does not need the cloud and would free Naha's budget now.
+
+### Can the pull skip bad photos before the lookup?
+
+It cannot filter on location. Unsplash search results have no location field. `docs/decisions.md` records this, and the saved Kyoto search confirms it: none of its 20 results has a `location` field. The location comes only from the detail lookup that the filter would avoid.
+
+A weaker text check is possible. Search results do include `description`, `alt_description`, and `slug`. The check would defer a photo when that text names another country and does not name Japan or the city.
+
+- A deferred photo gets no lookup and counts as not usable for the empty-page rule. It keeps its row, so a later run can look it up.
+- Do not use the photographer's `user.location`. The saved Kyoto search includes photographers based in Kuala Lumpur, New York, and Moscow.
+- Test the check on the stored Naha photos first. Turn it on only if it would have deferred none of the usable ones.
+
+Build the 3-page rule first. It works without the text check. The text check only lowers the cost of a bad page.
+
+## 6. Secrets, permissions, and the cost alert
+
+### Where the Unsplash key goes
+
+Use a Parameter Store `SecureString`.
+
+| Option | Cost | Fit |
+| --- | --- | --- |
+| [Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html), standard tier | No additional charge | Encrypted, up to 4 KB, no automatic rotation |
+| [Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/) | $0.40 per secret a month, plus $0.05 per 10,000 calls | Adds automatic rotation, which an Unsplash key cannot use |
+
+Encrypt the parameter with the AWS managed key `aws/ssm`. A key that you create yourself [costs $1 a month](https://aws.amazon.com/kms/pricing/). Lambda reads the parameter when it runs. The key never goes in code, in Git, in S3, in a log, or in a Lambda environment variable.
+
+### Databricks tokens
+
+The direct S3 path needs no Databricks token in AWS and no AWS key in Databricks. This is a strong reason to prefer it.
+
+The fallback path needs one credential. There are two choices:
+
+1. **A service principal with an OAuth secret.** A service principal is an account for a program. A [workspace admin can create the secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m). Give it access to the two volumes and the one job only. Confirm that Free Edition allows this.
+2. **A personal access token.** Use it only if the first choice fails. It acts as Logan's own user. A new token [lasts at most one year](https://docs.databricks.com/aws/en/dev-tools/auth/pat), and it expires after 14 days if you set no lifetime. Set the lifetime and a calendar reminder.
+
+### AWS permissions
+
+Each part gets its own IAM role with only the access that it needs.
+
+| Role | Allowed |
+| --- | --- |
+| `triplog-pull` | Write `raw/`. Read and write `state/`. Read `handoff/city_feedback.json`. List the data bucket. Read one parameter. Write its own logs. |
+| `triplog-publish` | Read `handoff/`. Write `data/` in the site bucket. Write its own logs. |
+| Amazon S3 | Invoke `triplog-publish` when `handoff/manifest.json` changes. |
+| `triplog-scheduler` | Invoke `triplog-pull`. In the fallback, also invoke `triplog-publish`. |
+| `triplog-databricks` | Read `raw/`. Read, write, and delete in `handoff/`. List the data bucket. No access to `state/` or to the site bucket. |
+| CloudFront | Read the site bucket through [origin access control](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html), from this one distribution only. |
+
+This is the main part of the `triplog-pull` policy:
+
+```json
+{
+	"Version": "2012-10-17",
+	"Statement": [
+		{
+			"Effect": "Allow",
+			"Action": ["s3:GetObject", "s3:PutObject"],
+			"Resource": [
+				"arn:aws:s3:::triplog-data-ACCOUNT_ID/raw/*",
+				"arn:aws:s3:::triplog-data-ACCOUNT_ID/state/*"
+			]
+		},
+		{
+			"Effect": "Allow",
+			"Action": "s3:DeleteObject",
+			"Resource": "arn:aws:s3:::triplog-data-ACCOUNT_ID/state/run.lock"
+		},
+		{
+			"Effect": "Allow",
+			"Action": "s3:GetObject",
+			"Resource": "arn:aws:s3:::triplog-data-ACCOUNT_ID/handoff/city_feedback.json"
+		},
+		{
+			"Effect": "Allow",
+			"Action": "s3:ListBucket",
+			"Resource": "arn:aws:s3:::triplog-data-ACCOUNT_ID"
+		},
+		{
+			"Effect": "Allow",
+			"Action": "ssm:GetParameter",
+			"Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/triplog/unsplash-access-key"
+		}
+	]
+}
+```
+
+The pull cannot delete a raw file. Turn on versioning for the data bucket, so that a mistaken overwrite can be undone. Expire old versions of `state/` and `handoff/` files after 7 days, because the pull rewrites them every hour.
+
+Turn on multi-factor sign-in for the AWS root user, and do not use that user for daily work.
+
+### The $1 alert
+
+Create one monthly cost budget of $1 with email alerts at 50% and 100% of actual cost, and at 100% of forecast cost. Exclude credits from the budget. Otherwise the credits hide the real cost until they run out.
+
+A budget sends an email. It does not stop the spending. [AWS updates the billing data at least once a day](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html), so the alert can arrive a day late.
+
+Add two CloudWatch alarms. One reports a failed pull. The other reports that no map file was published for 3 hours.
+
+## 7. Cutover from the PC
+
+The PC and Lambda must not both spend the Unsplash budget. The side-by-side period therefore replays the PC's saved responses in the cloud and makes no new request.
+
+### Phase 1: Replay for 7 days
+
+The Windows task stays on and remains the only process that calls Unsplash.
+
+1. Stop the Windows task for a moment, copy `triplog.duckdb`, and start the task again. Work only on the copy.
+2. Export the copy's tables to Parquet. Convert each `GEOMETRY` column to WKB.
+3. Load the tables into Databricks. Keep the existing spot anchors and `first_seen_at` values.
+4. Each day, export the new rows of `raw.api_responses` from a fresh copy to `raw/`.
+5. Run the Databricks job, and compare the results with the same copy.
+
+These checks must pass every day for 7 days:
+
+| Check | Pass |
+| --- | --- |
+| Rows in `raw.api_responses` | The same count per endpoint, and the same set of `body_sha256` values |
+| Rows in `core.photos` | The same count and the same set of `photo_id` values |
+| Photo results | The same `validation_status`, `rejection_reason`, and `assigned_city_id` for every photo |
+| Locations | The same set of `location_key` values among the locations that a photo uses |
+| Spots | The same photos grouped together. Ignore `spot_id`, because the numbering changes. |
+| `ops.city_progress` | The same rendered count and target result per city |
+| `shaded.json` | No difference after sorting the keys and rounding coordinates to 6 decimals |
+| `city_boundaries.geojson` | The same city IDs and the same geometry |
+| dbt tests | All pass on both targets |
+
+Expect one kind of explainable difference. The PC validates after every lookup, but the cloud validates once per run. When a second photo arrives at the same point, the PC moves both photos to the city center and leaves the old location and its spot behind. The cloud may never create that spot, so a nearby photo could join a different group. Check each such case by hand and record it.
+
+Save each day's comparison as a small report. If a check fails for any other reason, fix the cause and start the 7 days again.
+
+### Phase 2: Switch the pull
+
+1. Disable the task with `Disable-ScheduledTask -TaskName 'TripLog hourly pull'`.
+2. Wait one full hour, so that the PC's requests leave the rolling window.
+3. Run the replay and its checks one last time.
+4. Build `state/pull_state.json` from the final copy. Every paused city must stay paused.
+5. Run `triplog-pull` once by hand with a limit of 5 requests. Check the S3 files, the ledger, and the next page number.
+6. Turn on the hourly schedule with the limit at 45.
+
+### Phase 3: Watch for 7 days
+
+Keep the PC's database and its disabled task unchanged. Each day, check that no rolling hour has more than 45 requests, that every dbt test passes, and that the site's data is less than 3 hours old. Check that no photo from the final PC copy is missing in Databricks.
+
+### Phase 4: Retire the task
+
+Remove the task with the steps in `scheduler/README.md`. Archive the final database file. Then update `README.md`, `docs/data-model.md`, and `docs/decisions.md` in a pull request.
+
+### Rollback
+
+Rollback is possible at any point before phase 4.
+
+1. Disable the EventBridge schedule.
+2. Wait one full hour, so that Lambda's requests leave the rolling window.
+3. Import the cloud's raw responses into the PC database. `python -m triplog.backfill` already imports saved files, but it needs an adapter for the new file format. Write and test the adapter before phase 2.
+4. Set each city's next page and state from `pull_state.json`.
+5. Enable the Windows task again.
+
+If only Databricks fails, do not roll back the pull. The raw files keep arriving in S3, and the site keeps its last good map.
+
+If only the map data is bad, copy an earlier version of `shaded.json` over the current one. Keep the last 7 days of versions in the site bucket for this.
+
+## 8. How the site loads data
+
+`web-shaded/js/app.js` already fetches `data/shaded.json` and `data/city_boundaries.geojson` by relative path. Both files stay at the same paths, so the code works behind CloudFront with no change.
+
+### Cache settings
+
+`Cache-Control` tells browsers (`max-age`) and CloudFront (`s-maxage`) how long to keep a file.
+
+| Files | `Cache-Control` | Why |
+| --- | --- | --- |
+| `data/shaded.json` | `public, max-age=60, s-maxage=300` | A new map appears within about 6 minutes. |
+| `data/city_boundaries.geojson` | `public, max-age=3600, s-maxage=3600` | It changes only when a city is added. |
+| HTML, CSS, and `js/` | `public, max-age=300, s-maxage=300` | File names do not change between releases. |
+| `vendor/maplibre-gl-5.24.2/` | `public, max-age=31536000, immutable` | The version is in the folder name. |
+
+Use CloudFront's managed policy [`CachingOptimized`](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html). It follows these headers. If a file has no header, it caches the file for 24 hours, and the hourly update would not show. `triplog-publish` must therefore set the header on every write.
+
+This plan needs no invalidation, which is a request to clear CloudFront's copy. The first [1,000 invalidation paths a month](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PayingForInvalidation.html) are free, and one path an hour would use about 730. Save them for a bad release.
+
+An open page does not refresh itself. A visitor sees new photos on the next page load. A timed refresh can come later.
+
+### File sizes and traffic
+
+The current local `shaded.json` is 275 KB for 3 cities with 100 photos each. With gzip, it is about 35 KB. At 14 full cities, it would be about 1.3 MB, or about 160 KB with gzip. The boundary file is 593 KB, or about 179 KB with gzip. CloudFront [compresses JSON](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/ServingCompressedFiles.html) when the policy allows it. Give the `.geojson` file the content type `application/json`, so that CloudFront compresses it too.
+
+The whole `web-shaded` folder is about 8 MB, mostly home page photos. If every visit downloaded all of it, 1 TB would still cover more than 100,000 visits a month.
+
+### Publish checks
+
+`triplog-publish` starts when Databricks writes `handoff/manifest.json`, which it writes last. S3 can [send the same event twice](https://docs.aws.amazon.com/AmazonS3/latest/userguide/EventNotifications.html), and a repeat is harmless. Before it copies the files, the function checks that:
+
+- both files are valid JSON and match the hashes in the manifest
+- every city in `core.cities` is present
+- no city has more than 100 photos
+- the total photo count did not fall by more than 10% since the last publish
+- the manifest is newer than the one already published
+
+If a check fails, the site keeps the old files, and the alarm sends an email.
+
+### Unsplash rules
+
+- **Images.** The Unsplash guidelines require [hotlinking](https://help.unsplash.com/en/articles/2511271-guideline-hotlinking-images). The browser must load each image from the URL that the API returned. Do not copy photos into S3. This also keeps image traffic off CloudFront, and image loads do not count against the API limit.
+- **Credit.** Each photo needs [credit to the photographer and Unsplash](https://help.unsplash.com/en/articles/2511315-guideline-attribution), with links that carry `utm` parameters. `export_shaded_data.py` adds them now, and the `map_export` model must keep them.
+- **Automated use.** The [API guidelines](https://help.unsplash.com/en/articles/2511245-unsplash-api-guidelines) say that the API is for "non-automated, high-quality, and authentic experiences". The [detail page](https://help.unsplash.com/en/articles/2511256-guideline-high-quality-authentic-experiences) lists data mining as something to avoid. An hourly pull may conflict with that rule. Ask Unsplash before the site goes public.
+
+### Site addresses
+
+The map is at `/index.html`, and the home page is at `/home/index.html`. CloudFront's [default root object](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) covers only the root address. A visit to `/home/` would fail unless a link uses the full file name or a small CloudFront Function adds it. The links in the repository already use the full name.
+
+## Build order
+
+Each step should be its own pull request, except step 2, which is a test.
+
+1. Close the three gaps: the photo tags, the boundary file builder, and the city list.
+2. Run the Databricks tests for S3, geometry, and job quota. Record the results in this document.
+3. Add the stop rule to `hourly.py` on the PC.
+4. Move the validation, spot, and render logic into dbt, and test it on DuckDB.
+5. Add the Databricks target and the replay checks.
+6. Build the two Lambda functions, the buckets, the roles, and the budget alert.
+7. Put the site behind CloudFront with a manual data file.
+8. Run the cutover.
+
+## 9. Open questions for Logan
+
+1. **AWS plan.** Is it fine to upgrade to the Paid plan before launch? The Free plan closes the account after 6 months or when the credits run out.
+2. **S3 cost.** Is about $0.25 a month acceptable while the pull runs at full speed? It should fall to a few cents when the active cities finish.
+3. **Unsplash approval.** Will you ask Unsplash whether an hourly pull for a public map is allowed? You can ask about [production access](https://unsplash.com/documentation#rate-limiting) in the same message. It raises the limit from 50 to 1,000 requests an hour.
+4. **Naha now.** Should the 3-page rule go into the PC version first? This design recommends it, because the fix is small and Naha is using the budget today.
+5. **Fewer than 100 photos.** Is it fine for a city like Naha to stay below 100?
+6. **Better search words.** May a stalled city get a second search, such as "Naha Okinawa" or "那覇"? Decision 5 says that each city is searched by its own name, so this needs a new decision.
+7. **Paused cities.** Your own script starts the paused cities today. In the cloud, should the next city start by itself when the current one finishes, or do you want to start each one?
+8. **Add-city command.** You put off a one-line command to add a city until you could talk it through with your database specialist. Should this project include it? See the outline below.
+9. **Update speed.** If hourly Databricks runs go over the free quota, is a map update every 3 hours acceptable?
+10. **Site address.** Do you want your own domain, or is the free CloudFront address enough? Should the root address open the map or the home page?
+
+### Outline of the add-city command
+
+The command could look like this:
+
+```text
+uv run python -m triplog.add_city "Takayama"
+```
+
+Adding a city today means a new migration and edits to `places.py` and `boundaries.py`. If the city list moves out of the code and into one data file, the command can do these steps:
+
+1. Look up the city in Nominatim, and show the match and its boundary for a yes or no.
+2. Add the city, its names, and its boundary, with the next free `pull_order`.
+3. Set its state to `paused`, so that adding a city never spends the request budget.
+4. Rebuild the boundary file. The map already picks a color for a new city in `web-shaded/js/colors.js`.
+
+Three choices need your answer. Should a new city go to the end of the line or to a position that you choose? Should it start paused or active? Should the command change the live data directly, or open a pull request for you to review?
