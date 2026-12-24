@@ -1,6 +1,6 @@
 # Cloud pipeline design
 
-Status: proposed, not built. Prices and limits were checked on 2026-12-23. No cloud account or resource exists yet.
+Status: proposed, not built. Prices and limits were checked on 2026-12-23. The pipeline itself is not built yet. A test on 2026-12-23 set up a private S3 bucket, a $1 budget alert, and read-only Databricks access to the bucket.
 
 TripLog runs on one Windows PC today. This design moves the hourly pull to AWS, moves the data models to Databricks, and puts the map on a public site that updates every hour.
 
@@ -8,7 +8,7 @@ The main choices are:
 
 - One Lambda function makes every Unsplash request and owns the request budget.
 - Amazon S3 keeps every raw response. If Databricks loses its data, the tables can be rebuilt from S3 without a new request.
-- Databricks reads S3 through a Unity Catalog external location, if a short test shows that Free Edition allows it. If the test fails, Lambda pushes the files into a Databricks volume.
+- Databricks reads S3 through a Unity Catalog external location. A test on 2026-12-23 confirmed that this works.
 - The pull uses all 50 Unsplash requests an hour, based on the `X-Ratelimit-Remaining` response header.
 - The pull leaves a city after 3 search pages in a row with no usable photo.
 - The site uses loganmann.com, which hosts Logan's Adobe Portfolio site today.
@@ -107,9 +107,9 @@ AWS changed its free tier in July 2025. A new customer gets $100 in credits and 
 - **Free plan.** You pay nothing. The account closes after 6 months or when the credits run out, whichever is first. You then have 90 days to upgrade before AWS deletes the content.
 - **Paid plan.** You get the same credits, and the account stays open. You pay for use above the credits and the always-free limits.
 
-Start on the Free plan for the build. Upgrade to the Paid plan before the site goes live, or the site will disappear when the plan ends.
+Logan chose the Paid plan on 2026-12-23. The project uses a standalone AWS account with advanced features, and that account is not in an AWS Organization. The first test account came from the new sign-up experience and belonged to an organization. That organization's AWS-managed policy blocked Databricks from reading S3. Section 2 describes the test.
 
-CloudFront also has a [flat-rate Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) at $0 with no overage charges and 5 GB of S3 storage credits. It allows 1 million requests and 100 GB a month. AWS says an account that is "using AWS Free Tier" is not eligible. Start with the pay-as-you-go free tier, and look at the flat-rate plan after the account moves to the Paid plan.
+CloudFront also has a [flat-rate Free plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) at $0 with no overage charges and 5 GB of S3 storage credits. It allows 1 million requests and 100 GB a month. AWS says an account that is "using AWS Free Tier" is not eligible. The account is on the Paid plan, so the flat-rate plan is an option. Check its terms before you choose it.
 
 ### Databricks Free Edition limits
 
@@ -123,48 +123,46 @@ The [limitations page](https://docs.databricks.com/aws/en/getting-started/free-e
 
 These limits are why S3 holds the lasting copy. If the job hits its quota, the pull still collects photos, and the site keeps its last good map. If hourly runs use too much quota, run the job every 3 hours.
 
-## 2. Can Databricks Free Edition reach S3?
+## 2. Databricks reads S3 directly
 
-**It probably can, but the docs do not say so directly.** Test it before you build on it.
+**Confirmed on 2026-12-23.** Databricks Free Edition read a test file from a private S3 bucket through a Unity Catalog external location.
 
-### What the docs confirm
+### The first account blocked the test
 
-- Free Edition [restricts outbound internet access](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) to "a limited set of trusted domains". It has no private networking and no security customization, so you cannot add a domain.
-- A Databricks workspace can read and write your own S3 bucket through a [Unity Catalog external location](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/). It uses an IAM role, not stored AWS keys.
-- In the general [network policy docs](https://docs.databricks.com/aws/en/security/network/serverless-network-security/network-policies), restricted mode still allows external locations. The bucket must be in the same region as Unity Catalog. Those docs cover an Enterprise feature, so they do not prove what Free Edition does.
-- The Free Edition page lists "custom workspace storage locations" as unsupported. That setting is where the workspace keeps its own files. It is not the same thing as an external location, which the page does not mention.
-- Free Edition has no account console. The setup steps need only workspace or metastore privileges, not the account console.
+The first test ran in an AWS account made through the new sign-up experience. That account belonged to an AWS Organization with an AWS-managed resource control policy. Databricks validation failed there with 403 PERMISSION_DENIED. The likely cause is that policy, which denies S3 and STS access from principals outside the organization.
 
-### What is uncertain
+Logan then made a standalone AWS account with advanced features. It is on the Paid plan, and it belongs to no organization. The direct route worked in that account on the first try.
 
-- No Databricks page states that external locations work, or do not work, in Free Edition.
-- One [user's walkthrough from June 2025](https://www.linkedin.com/pulse/adding-free-storage-your-databricks-account-dr-alan-dennis-bno8e) reports success. The automatic Quickstart failed, and the manual setup worked. This is one report, not an official source.
-- Databricks [does not publish the list of trusted domains](https://community.databricks.com/t5/databricks-free-edition-help/whitelist-for-outbound-network-access/td-p/146591). Do not plan on direct S3 calls from Python with `boto3`.
-- An instance profile is not an option here. It attaches to classic compute, and Free Edition has only serverless compute.
+### The working setup
 
-### The test
+The test used these parts, with placeholder names:
 
-Run this test before any other cloud work.
+- A private bucket, `triplog-data-<account-id>-use2`, in `us-east-2`. All four Block Public Access settings are on. The bucket uses SSE-S3 encryption and BucketOwnerEnforced object ownership, and it has no bucket policy.
+- An IAM role that can read only that bucket. It allows `s3:GetObject`, `s3:ListBucket`, and `s3:GetBucketLocation`, and it lets the role assume itself. Its trust policy names the Databricks Unity Catalog master role and the external ID from the storage credential.
+- A read-only Unity Catalog storage credential for that role. Validation passed READ, LIST, and PATH_EXISTS.
+- A read-only external location on the bucket.
 
-1. Read the region under the workspace name in Databricks.
-2. Create the data bucket in that same region.
-3. Create the external location with the [automated setup](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/automatedsetups3). If it fails, use the [manual setup](https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/s3/s3-external-location-manual).
-4. Read one JSON file from `raw/` with `read_files`.
-5. Write one file to `handoff/` through an external volume.
-6. Repeat steps 4 and 5 from a scheduled job, not from a notebook.
+A SQL `LIST` of the external location, run through a SQL warehouse, returned the test file. The Databricks workspace is in `us-east-2`, the same region as the bucket. The account also has a $1 monthly budget alert.
 
-The direct path passes only if step 6 works. The job then needs no AWS key, and AWS needs no Databricks token.
+The setup needs no AWS key in Databricks and no Databricks token in AWS.
 
-### The fallback
+Two points matter for the build:
 
-If the test fails, Lambda moves the files. These calls go into Databricks, so the outbound limit does not apply to them.
+- When you create the role, wait about 20 to 30 seconds after the role exists before you add the self-assume principal. Adding it in the same step as the role was rejected with "Invalid principal".
+- The external location had Databricks-managed file events turned on. AWS showed no SQS queue and no bucket notifications.
 
-1. `triplog-pull` writes each response to S3 as before. It then uploads the same file to a managed volume with the [Files API](https://docs.databricks.com/api/workspace/files/upload), `PUT /api/2.0/fs/files/Volumes/...`.
-2. It starts the job with [`run-now`](https://docs.databricks.com/api/workspace/jobs/runnow) and passes the run ID as the `idempotency_token`. A repeated call then starts no second job.
-3. The job reads the volume, runs dbt, and writes the map files to a second volume.
-4. A second schedule starts `triplog-publish` at minute 40. It downloads the files through the Files API and writes them to S3.
+### What the test did not cover
 
-The fallback needs a Databricks token in AWS. Section 6 covers it. The Files API works with Unity Catalog volumes in general, and the Free Edition page does not list it as unsupported. Test it in the same session as S3.
+The test checked reads only. These checks are still open:
+
+- A write to `handoff/`. The design gives Databricks write access there, so test a write through an external volume before the build depends on it.
+- A read or write from a scheduled job, rather than from SQL or a notebook.
+- Whether Free Edition supports `GEOMETRY` columns. Section 3 covers this.
+- Whether Free Edition can reach the private GitHub repository. Section 3 covers this too.
+
+### If direct access breaks
+
+If direct access stops working later, Lambda can move the files instead. It would upload each response to a Databricks volume with the [Files API](https://docs.databricks.com/api/workspace/files/upload), and it would download the map files the same way. That route needs a Databricks token in AWS. Section 6 covers the token. It has not been tested.
 
 ## 3. Schema and dbt models on Databricks
 
@@ -219,7 +217,7 @@ Three models, `stg_unsplash_photos`, `photos_with_location`, and `photos_classif
 
 ### Geometry
 
-Databricks has the spatial functions that TripLog needs, and `GEOMETRY` support is [generally available](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-st-geospatial-functions-alpha). The [`GEOMETRY` type](https://docs.databricks.com/aws/en/sql/language-manual/data-types/geometry-type) works in Databricks SQL and in Databricks Runtime 17.1 or later. The Free Edition page does not list it as unsupported. Confirm it with one query during the S3 test.
+Databricks has the spatial functions that TripLog needs, and `GEOMETRY` support is [generally available](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-st-geospatial-functions-alpha). The [`GEOMETRY` type](https://docs.databricks.com/aws/en/sql/language-manual/data-types/geometry-type) works in Databricks SQL and in Databricks Runtime 17.1 or later. The Free Edition page does not list it as unsupported. Confirm it with one query before the build.
 
 - Store boundaries as `GEOMETRY(4326)`. A `GEOMETRY(ANY)` column cannot be saved in a table.
 - Move them as WKB, a standard binary format. DuckDB writes it with `ST_AsWKB`, and Databricks reads it with [`st_geomfromwkb`](https://docs.databricks.com/aws/en/sql/language-manual/functions/st_geomfromwkb).
@@ -246,7 +244,7 @@ Keep DuckDB as the `dev` target in `dbt/profiles.yml`, and add a `prod` target f
 
 There are two limits. The `dev` target should use a small test database, never the live file. A pass on DuckDB does not prove a pass on Databricks, so run `dbt build` against a `dev` catalog schema before each release.
 
-In production, the job's [dbt task](https://docs.databricks.com/aws/en/jobs/dbt) runs the SQL on the one SQL warehouse. Databricks gives the task its own access token. The task can take the dbt project from Git or from a workspace folder. During the tests in section 2, check that Free Edition can reach the private GitHub repository. If it cannot, copy the project to a workspace folder on each release.
+In production, the job's [dbt task](https://docs.databricks.com/aws/en/jobs/dbt) runs the SQL on the one SQL warehouse. Databricks gives the task its own access token. The task can take the dbt project from Git or from a workspace folder. Before the build, check that Free Edition can reach the private GitHub repository. If it cannot, copy the project to a workspace folder on each release.
 
 ## 4. State, duplicates, and the request budget
 
@@ -388,9 +386,9 @@ Encrypt the parameter with the AWS managed key `aws/ssm`. A key that you create 
 
 ### Databricks tokens
 
-The direct S3 path needs no Databricks token in AWS and no AWS key in Databricks. This is a strong reason to prefer it.
+The direct S3 path needs no Databricks token in AWS and no AWS key in Databricks.
 
-The fallback path needs one credential. There are two choices:
+The Files API route needs one credential, and only if direct access breaks. There are two choices:
 
 1. **A service principal with an OAuth secret.** A service principal is an account for a program. A [workspace admin can create the secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m). Give it access to the two volumes and the one job only. Confirm that Free Edition allows this.
 2. **A personal access token.** Use it only if the first choice fails. It acts as Logan's own user. A new token [lasts at most one year](https://docs.databricks.com/aws/en/dev-tools/auth/pat), and it expires after 14 days if you set no lifetime. Set the lifetime and a calendar reminder.
@@ -404,7 +402,7 @@ Each part gets its own IAM role with only the access that it needs.
 | `triplog-pull` | Write `raw/`. Read and write `state/`. Read `handoff/city_feedback.json`. List the data bucket. Read one parameter. Write its own logs. |
 | `triplog-publish` | Read `handoff/`. Write `data/` in the site bucket. Write its own logs. |
 | Amazon S3 | Invoke `triplog-publish` when `handoff/manifest.json` changes. |
-| `triplog-scheduler` | Invoke `triplog-pull`. In the fallback, also invoke `triplog-publish`. |
+| `triplog-scheduler` | Invoke `triplog-pull`. If the Files API route is used, also invoke `triplog-publish`. |
 | `triplog-databricks` | Read `raw/`. Read, write, and delete in `handoff/`. List the data bucket. No access to `state/` or to the site bucket. |
 | CloudFront | Read the site bucket through [origin access control](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html), from this one distribution only. |
 
@@ -624,10 +622,10 @@ Restore the records from step 1. Visitors reach the Portfolio site again after t
 
 ## Build order
 
-Each step should be its own pull request, except step 2, which is a test.
+Each step should be its own pull request, except step 2, which is a set of checks.
 
 1. Close the three gaps: the photo tags, the boundary file builder, and the city list.
-2. Run the Databricks tests for S3, geometry, and job quota. Record the results in this document.
+2. Run the remaining Databricks checks: writing to `handoff/`, access from a scheduled job, geometry, and job quota. The S3 read test passed on 2026-12-23. Record the results in this document.
 3. Add the stop rule and the 50-request budget to `hourly.py` on the PC. This is a separate change, and Logan approved the stop rule.
 4. Move the validation, spot, and render logic into dbt, and test it on DuckDB.
 5. Add the Databricks target and the replay checks.
@@ -640,7 +638,7 @@ Each step should be its own pull request, except step 2, which is a test.
 
 Logan answered some of these questions on 2026-12-23.
 
-1. **AWS plan.** Is it fine to upgrade to the Paid plan before launch? The Free plan closes the account after 6 months or when the credits run out.
+1. **AWS plan.** Decided on 2026-12-23. The project uses the Paid plan on a standalone AWS account with advanced features, not in an organization. The first test account belonged to an AWS Organization, and that organization's AWS-managed policy blocked Databricks from reading S3.
 2. **S3 cost.** Is about $0.27 a month acceptable while the pull runs at full speed? It should fall to a few cents when the active cities finish. Route 53 would add $0.50 a month if DNS moves there.
 3. **Naha now.** Answered on 2026-12-23. Yes, the 3-page rule goes into the PC version now, as a separate change.
 4. **Fewer than 100 photos.** Is it fine for a city like Naha to stay below 100?
