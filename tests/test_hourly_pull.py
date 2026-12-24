@@ -301,10 +301,10 @@ def test_migration_is_idempotent_and_additive(tmp_path):
         "id": "legacy1", "user": {"name": "x", "links": {"html": "u"}}, "links": {"html": "u"},
         "urls": dict.fromkeys(["raw", "full", "regular", "small", "thumb"], "u"),
     }], "f.json", {})
-    assert migrate(db) == ["0002_v3_1_schema", "0004_add_eleven_cities"]
+    assert migrate(db) == ["0002_v3_1_schema", "0003_photo_tags", "0004_add_eleven_cities"]
     assert migrate(db) == []
     assert scalar(db, "select count(*) from raw.unsplash_photos") == 1
-    assert scalar(db, "select count(*) from ops.schema_migrations") == 2
+    assert scalar(db, "select count(*) from ops.schema_migrations") == 3
 
 
 @pytest.fixture(autouse=True)

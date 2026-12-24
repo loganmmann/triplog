@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import web_script
 
 WEB = Path(__file__).resolve().parents[1] / "web-shaded"
 GEO_JS = (WEB / "js" / "geo.js").as_uri()
@@ -27,10 +28,6 @@ def ring(west, south, size):
     return [[west, south], [east, south], [east, north], [west, north], [west, south]]
 
 
-def load(name):
-    return json.loads((WEB / "data" / name).read_text())
-
-
 SQUARE = {"type": "Polygon", "coordinates": [ring(0, 0, 4)]}
 SQUARE_WITH_HOLE = {"type": "Polygon", "coordinates": [ring(0, 0, 4), ring(1, 1, 2)]}
 TWO_SQUARES = {"type": "MultiPolygon", "coordinates": [[ring(0, 0, 1)], [ring(10, 10, 1)]]}
@@ -51,9 +48,18 @@ def test_a_multipolygon_contains_points_in_its_second_part(point, expected):
     assert contains(TWO_SQUARES, point) is expected
 
 
-def test_each_city_center_is_inside_its_own_boundary_and_no_other():
-    features = load("city_boundaries.geojson")["features"]
-    cities = load("shaded.json")["cities"]
+@pytest.fixture
+def map_data(fourteen_city_db, tmp_path):
+    out = tmp_path / "city_boundaries.geojson"
+    web_script("build_city_boundaries").main(["--db", str(fourteen_city_db), "--out", str(out)])
+    export = web_script("export_shaded_data")
+    cities, photos = export.read(fourteen_city_db)
+    return json.loads(out.read_text(encoding="utf-8"))["features"], export.build(cities, photos)["cities"]
+
+
+def test_each_city_center_is_inside_its_own_boundary_and_no_other(map_data):
+    features, cities = map_data
+    assert len(cities) == 14
     centers = [city["center"] for city in cities]
     found = node(
         f"((features, centers) => centers.map(center => features"
@@ -63,6 +69,7 @@ def test_each_city_center_is_inside_its_own_boundary_and_no_other():
     assert found == [[city["id"]] for city in cities]
 
 
-def test_tokyo_contains_a_point_on_its_far_island_hachijojima():
-    tokyo = next(f for f in load("city_boundaries.geojson")["features"] if f["properties"]["city_id"] == "tokyo")
+def test_tokyo_contains_a_point_on_its_far_island_hachijojima(map_data):
+    features, _ = map_data
+    tokyo = next(f for f in features if f["properties"]["city_id"] == "tokyo")
     assert contains(tokyo["geometry"], HACHIJOJIMA) is True

@@ -23,6 +23,8 @@ Lasting decisions for TripLog, with the reason for each. Add a new entry when a 
 
 25. **The pull uses all 50 requests an hour.** Decided on 2026-12-23. The earlier limit of 45 kept 5 in reserve. Scheduled runs start 1 hour apart, so the previous run's requests can still count when the next run starts. The run now waits up to 10 minutes in total for them to age out. Before this change it stopped, and many runs made no request.
 
+26. **One city list, in `data/cities.json`.** Decided on 2026-12-23. The names, lookups, OpenStreetMap ids and districts used to sit in several hard-coded lists in `places.py` and `boundaries.py`. Now they come from one file, so the pull, the boundary loader and the cloud jobs share one list. Pull state stays in the database, and a new city still needs a migration.
+
 ## Map design
 
 12. **The map is based on a light, paper-like design,** with no contour rings.

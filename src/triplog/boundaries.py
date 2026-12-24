@@ -19,6 +19,7 @@ from pathlib import Path
 
 import httpx
 
+from triplog.cities import CITIES
 from triplog.db import DEFAULT_DATABASE, connect
 from triplog.migrate import migrate
 
@@ -29,46 +30,14 @@ MIN_SECONDS_BETWEEN_REQUESTS = 1.1
 # Which Nominatim result is the city. Tokyo has no city boundary of its own in OSM;
 # the Tokyo Metropolis (東京都, admin_level 4) is used, islands included.
 CITY_LOOKUPS = {
-    "kyoto": {"city": "Kyoto", "country": "Japan"},
-    "osaka": {"city": "Osaka", "country": "Japan"},
-    "tokyo": {"state": "Tokyo", "country": "Japan"},
+    city["city_id"]: {city["nominatim_field"]: city["name_en"], "country": "Japan"} for city in CITIES
 }
-CITY_OSM_IDS = {"kyoto": ("relation", 357794), "osaka": ("relation", 358674), "tokyo": ("relation", 1543125)}
+CITY_OSM_IDS = {city["city_id"]: ("relation", city["osm_relation_id"]) for city in CITIES}
+CITY_JA = {city["city_id"]: city["name_ja"] for city in CITIES}
 
 # Districts: the wards (区). Kyoto 11, Osaka 24, Tokyo 23 special wards. OSM spells them
 # in Japanese; the English name is derived below.
-DISTRICTS = {
-    "kyoto": ["北区", "上京区", "左京区", "中京区", "東山区", "下京区", "南区", "右京区", "伏見区", "山科区", "西京区"],
-    "osaka": [
-        "北区", "都島区", "福島区", "此花区", "中央区", "西区", "港区", "大正区", "天王寺区", "浪速区", "西淀川区",
-        "淀川区", "東淀川区", "東成区", "生野区", "旭区", "城東区", "鶴見区", "阿倍野区", "住之江区", "住吉区",
-        "東住吉区", "平野区", "西成区",
-    ],
-    "tokyo": [
-        "千代田区", "中央区", "港区", "新宿区", "文京区", "台東区", "墨田区", "江東区", "品川区", "目黒区", "大田区",
-        "世田谷区", "渋谷区", "中野区", "杉並区", "豊島区", "北区", "荒川区", "板橋区", "練馬区", "足立区", "葛飾区",
-        "江戸川区",
-    ],
-}
-CITY_JA = {"kyoto": "京都市", "osaka": "大阪市", "tokyo": "東京都"}
-
-# Cities added later. Each lookup returned the city relation (admin_level 7) as its first result.
-CITY_LOOKUPS.update({city_id: {"city": name, "country": "Japan"} for city_id, name in [
-    ("nagoya", "Nagoya"), ("hiroshima", "Hiroshima"), ("nagasaki", "Nagasaki"), ("naha", "Naha"),
-    ("yokohama", "Yokohama"), ("kobe", "Kobe"), ("kanazawa", "Kanazawa"), ("sendai", "Sendai"),
-    ("sapporo", "Sapporo"), ("fukuoka", "Fukuoka"), ("nara", "Nara"),
-]})
-CITY_OSM_IDS.update({
-    "nagoya": ("relation", 4576938), "hiroshima": ("relation", 4097196), "nagasaki": ("relation", 4011885),
-    "naha": ("relation", 4556097), "yokohama": ("relation", 2689482), "kobe": ("relation", 900329),
-    "kanazawa": ("relation", 4800041), "sendai": ("relation", 4135014), "sapporo": ("relation", 4085749),
-    "fukuoka": ("relation", 4008611), "nara": ("relation", 3227707),
-})
-CITY_JA.update({
-    "nagoya": "名古屋市", "hiroshima": "広島市", "nagasaki": "長崎市", "naha": "那覇市", "yokohama": "横浜市",
-    "kobe": "神戸市", "kanazawa": "金沢市", "sendai": "仙台市", "sapporo": "札幌市", "fukuoka": "福岡市",
-    "nara": "奈良市",
-})
+DISTRICTS = {city["city_id"]: city["districts"] for city in CITIES if "districts" in city}
 
 
 def normalize(text: str) -> str:

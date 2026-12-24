@@ -1,11 +1,21 @@
+import importlib.util
 import shutil
 from pathlib import Path
 
 import pytest
 
+from triplog.boundaries import load_boundaries
 from triplog.migrate import migrate
 
 REPO = Path(__file__).resolve().parents[1]
+NOMINATIM_FIXTURES = REPO / "tests" / "fixtures" / "nominatim"
+
+
+def web_script(name):
+    spec = importlib.util.spec_from_file_location(name, REPO / "web-shaded" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def box(lat_min, lat_max, lon_min, lon_max):
@@ -50,6 +60,12 @@ def bounded_db(migrated_db):
 
     with connect(migrated_db) as connection:
         add_test_boundaries(connection)
+    return migrated_db
+
+
+@pytest.fixture
+def fourteen_city_db(migrated_db):
+    load_boundaries(migrated_db, from_dir=NOMINATIM_FIXTURES)
     return migrated_db
 
 

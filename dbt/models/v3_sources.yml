@@ -104,8 +104,49 @@ sources:
                   to: source('core', 'photos')
                   field: photo_id
       - name: map_photos
+        columns:
+          - name: time_of_day
+            description: daylight, golden_hour or night; null until the photo is tagged.
+            data_tests:
+              - not_null:
+                  config:
+                    severity: warn  # photos from an hourly pull stay untagged until triplog.tags runs
+              - accepted_values:
+                  arguments:
+                    values: [daylight, golden_hour, night]
       - name: hidden_photos
       - name: photo_render_status
+      - name: photo_tags
+        description: Time of day and subject tags derived from saved detail responses (migrations/0003_photo_tags.sql).
+        columns:
+          - name: photo_id
+            data_tests:
+              - unique
+              - not_null
+              - relationships:
+                  to: source('core', 'photos')
+                  field: photo_id
+          - name: time_of_day
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: [daylight, golden_hour, night]
+          - name: source_response_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('raw_responses', 'api_responses')
+                  field: response_id
+      - name: photo_tag_matches
+        description: Which words matched, and in which source, for each tag.
+        columns:
+          - name: photo_id
+            data_tests:
+              - not_null
+              - relationships:
+                  to: source('core', 'photo_tags')
+                  field: photo_id
   - name: ops
     schema: ops
     tables:
