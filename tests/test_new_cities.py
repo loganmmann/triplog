@@ -144,9 +144,8 @@ def test_missing_only_loads_new_cities_and_leaves_stored_boundaries_alone(bounde
 
 
 def test_districts_flag_loads_wards_for_the_first_three_cities_only(bounded_db, tmp_path):
-    from triplog.boundaries import DISTRICTS, load_boundaries
+    from triplog.boundaries import load_boundaries
 
-    assert set(DISTRICTS) == {"kyoto", "osaka", "tokyo"}
     saved = tmp_path / "saved"
     saved.mkdir()
     report = load_boundaries(bounded_db, districts=True, from_dir=saved, missing_only=True)

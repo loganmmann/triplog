@@ -37,6 +37,12 @@ Schemas `core` and `ops`, and `raw.api_responses`. It only adds objects and drop
 - `0004_add_eleven_cities.sql` inserts the 11 cities named above, with pull order 4 to 14, the decided order, and the same limits as the first three. Their pull state starts as `paused` and stays paused until Logan's scheduled script starts their pulls. It only inserts rows and does not change Kyoto, Osaka or Tokyo. It is numbered 0004 because 0003 is the photo tags migration. The runner skips migration ids already recorded, so it also works on a database where 0003 is recorded.
 - The new cities have no boundary or centre until `boundaries --missing-only` runs.
 
+## City list
+
+`data/cities.json` holds the city list, in pull order. Each entry has the city's id, its English and Japanese names, the Nominatim field used to look it up, its OpenStreetMap relation id, the names that identify it in photo text, and, for some cities, prefecture names and districts. `src/triplog/cities.py` loads it, and `places.py` and `boundaries.py` read the names, lookups and districts from it.
+
+The database holds each city's pull order, limits and pull state. Migrations 0002 and 0004 seed them. Editing the file does not add a city to an existing database. A new city also needs a migration. `tests/test_cities.py` fails if the file and the migrations differ.
+
 ## Rules used by the pull and the backfill
 
 - Cities are searched in pull order, skipping paused cities. Each is searched by its own name, never "Japan", with 30 results per page. The next page is kept in `ops.city_pull_state`.

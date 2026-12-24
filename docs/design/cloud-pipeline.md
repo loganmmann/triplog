@@ -28,11 +28,11 @@ Migration `0004_add_eleven_cities.sql` is on `main`. It added 11 cities as `paus
 
 ### Three gaps to close first
 
-The repository cannot rebuild the live map on its own yet. These gaps block the move:
+The repository had three gaps that blocked the move. All three are closed:
 
-- **Photo tags are not on `main`.** `export_shaded_data.py` stops if `core.map_photos` has no tag columns. Migration 0003 and its tagging code add those columns, and neither is in the repository.
-- **The boundary file has no builder.** The export copies `city_boundaries.geojson` from a folder outside the repository. No script in the repository creates that file.
-- **City names live in code.** `src/triplog/places.py` and `src/triplog/boundaries.py` hold hard-coded city lists. Lambda and Databricks would each need the same lists.
+- **Photo tags.** Migration 0003 and the tagging code add the tag columns that `export_shaded_data.py` needs.
+- **The boundary file.** A builder in the repository creates `city_boundaries.geojson`.
+- **City names.** `data/cities.json` holds the city list, and `src/triplog/places.py` and `src/triplog/boundaries.py` read it. Lambda and Databricks can use the same file.
 
 ## Target design
 
@@ -624,7 +624,7 @@ Restore the records from step 1. Visitors reach the Portfolio site again after t
 
 Each step should be its own pull request, except step 2, which is a set of checks.
 
-1. Close the three gaps: the photo tags, the boundary file builder, and the city list.
+1. Close the three gaps: the photo tags, the boundary file builder, and the city list. This step is done.
 2. Run the remaining Databricks checks: writing to `handoff/`, access from a scheduled job, geometry, and job quota. The S3 read test passed on 2026-12-23. Record the results in this document.
 3. Add the stop rule and the 50-request budget to `hourly.py` on the PC. This is a separate change, and Logan approved the stop rule.
 4. Move the validation, spot, and render logic into dbt, and test it on DuckDB.
@@ -658,7 +658,7 @@ The command could look like this:
 uv run python -m triplog.add_city "Takayama"
 ```
 
-Adding a city today means a new migration and edits to `places.py` and `boundaries.py`. If the city list moves out of the code and into one data file, the command can do these steps:
+Adding a city today means a new migration and an entry in `data/cities.json`. The command can do these steps:
 
 1. Look up the city in Nominatim, and show the match and its boundary for a yes or no.
 2. Add the city, its names, and its boundary, with the next free `pull_order`.

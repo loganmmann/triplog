@@ -1,0 +1,120 @@
+[
+  {
+    "city_id": "kyoto",
+    "name_en": "Kyoto",
+    "name_ja": "京都市",
+    "nominatim_field": "city",
+    "osm_relation_id": 357794,
+    "names": ["kyoto", "kyoto city", "kyoto-shi", "kyoto shi", "京都", "京都市", "교토", "교토시"],
+    "prefecture_names": ["kyoto prefecture", "prefecture de kyoto", "kyoto pref", "kyoto fu", "京都府", "교토부"],
+    "districts": ["北区", "上京区", "左京区", "中京区", "東山区", "下京区", "南区", "右京区", "伏見区", "山科区", "西京区"]
+  },
+  {
+    "city_id": "osaka",
+    "name_en": "Osaka",
+    "name_ja": "大阪市",
+    "nominatim_field": "city",
+    "osm_relation_id": 358674,
+    "names": ["osaka", "osaka city", "osaka-shi", "osaka shi", "大阪", "大阪市", "오사카", "오사카시"],
+    "prefecture_names": ["osaka prefecture", "prefecture d'osaka", "osaka fu", "大阪府"],
+    "districts": ["北区", "都島区", "福島区", "此花区", "中央区", "西区", "港区", "大正区", "天王寺区", "浪速区", "西淀川区", "淀川区", "東淀川区", "東成区", "生野区", "旭区", "城東区", "鶴見区", "阿倍野区", "住之江区", "住吉区", "東住吉区", "平野区", "西成区"]
+  },
+  {
+    "city_id": "tokyo",
+    "name_en": "Tokyo",
+    "name_ja": "東京都",
+    "nominatim_field": "state",
+    "osm_relation_id": 1543125,
+    "names": ["tokyo", "tokyo metropolis", "東京", "東京都", "도쿄", "동경"],
+    "prefecture_names": ["tokyo prefecture", "tokyo to"],
+    "districts": ["千代田区", "中央区", "港区", "新宿区", "文京区", "台東区", "墨田区", "江東区", "品川区", "目黒区", "大田区", "世田谷区", "渋谷区", "中野区", "杉並区", "豊島区", "北区", "荒川区", "板橋区", "練馬区", "足立区", "葛飾区", "江戸川区"]
+  },
+  {
+    "city_id": "nagoya",
+    "name_en": "Nagoya",
+    "name_ja": "名古屋市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4576938,
+    "names": ["nagoya", "nagoya city", "nagoya-shi", "名古屋", "名古屋市"]
+  },
+  {
+    "city_id": "hiroshima",
+    "name_en": "Hiroshima",
+    "name_ja": "広島市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4097196,
+    "names": ["hiroshima", "hiroshima city", "hiroshima-shi", "広島", "広島市"]
+  },
+  {
+    "city_id": "nagasaki",
+    "name_en": "Nagasaki",
+    "name_ja": "長崎市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4011885,
+    "names": ["nagasaki", "nagasaki city", "nagasaki-shi", "長崎", "長崎市"]
+  },
+  {
+    "city_id": "naha",
+    "name_en": "Naha",
+    "name_ja": "那覇市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4556097,
+    "names": ["naha", "naha city", "naha-shi", "那覇", "那覇市"]
+  },
+  {
+    "city_id": "yokohama",
+    "name_en": "Yokohama",
+    "name_ja": "横浜市",
+    "nominatim_field": "city",
+    "osm_relation_id": 2689482,
+    "names": ["yokohama", "yokohama city", "yokohama-shi", "横浜", "横浜市"]
+  },
+  {
+    "city_id": "kobe",
+    "name_en": "Kobe",
+    "name_ja": "神戸市",
+    "nominatim_field": "city",
+    "osm_relation_id": 900329,
+    "names": ["kobe", "kobe city", "kobe-shi", "神戸", "神戸市"]
+  },
+  {
+    "city_id": "kanazawa",
+    "name_en": "Kanazawa",
+    "name_ja": "金沢市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4800041,
+    "names": ["kanazawa", "kanazawa city", "kanazawa-shi", "金沢", "金沢市"]
+  },
+  {
+    "city_id": "sendai",
+    "name_en": "Sendai",
+    "name_ja": "仙台市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4135014,
+    "names": ["sendai", "sendai city", "sendai-shi", "仙台", "仙台市"]
+  },
+  {
+    "city_id": "sapporo",
+    "name_en": "Sapporo",
+    "name_ja": "札幌市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4085749,
+    "names": ["sapporo", "sapporo city", "sapporo-shi", "札幌", "札幌市"]
+  },
+  {
+    "city_id": "fukuoka",
+    "name_en": "Fukuoka",
+    "name_ja": "福岡市",
+    "nominatim_field": "city",
+    "osm_relation_id": 4008611,
+    "names": ["fukuoka", "fukuoka city", "fukuoka-shi", "福岡", "福岡市"]
+  },
+  {
+    "city_id": "nara",
+    "name_en": "Nara",
+    "name_ja": "奈良市",
+    "nominatim_field": "city",
+    "osm_relation_id": 3227707,
+    "names": ["nara", "nara city", "nara-shi", "奈良", "奈良市"]
+  }
+]

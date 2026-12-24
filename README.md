@@ -69,11 +69,11 @@ Run the tag pass after the pulls and before the export. It reads the saved photo
 uv run python -m triplog.tags
 ```
 
-Add `--dry-run` to see what would be written without writing it. The pull does not tag photos, so photos from a new pull stay untagged until you run this again.
+Add `--dry-run` to see what would be written without writing it. The pull does not tag photos, so photos from a new pull stay untagged until you run this again. If the command says the database is in use, wait for the hourly pull to finish and run it again.
 
 ## Build the map files
 
-Run these two commands in order after the tag pass. Both must read the same database.
+Run these two commands in order after the tag pass. If you pass `--db`, give both commands the same database file.
 
 ```powershell
 uv run python web-shaded/build_city_boundaries.py
