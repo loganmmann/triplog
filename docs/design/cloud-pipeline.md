@@ -9,14 +9,16 @@ The main choices are:
 - One Lambda function makes every Unsplash request and owns the request budget.
 - Amazon S3 keeps every raw response. If Databricks loses its data, the tables can be rebuilt from S3 without a new request.
 - Databricks reads S3 through a Unity Catalog external location, if a short test shows that Free Edition allows it. If the test fails, Lambda pushes the files into a Databricks volume.
+- The pull uses all 50 Unsplash requests an hour, based on the `X-Ratelimit-Remaining` response header.
 - The pull leaves a city after 3 search pages in a row with no usable photo.
+- The site uses loganmann.com, which hosts Logan's Adobe Portfolio site today.
 - The Windows task stays on until 7 days of replayed data match.
 
 ## How it works today
 
 One command, `python -m triplog.hourly`, does the whole job. `scheduler/run_hourly.ps1` starts it every hour.
 
-1. The run takes a lock file, then counts the last hour's requests in `ops.api_requests`. The limit is 45 of Unsplash's 50.
+1. The run takes a lock file, then counts the last hour's requests in `ops.api_requests`. The limit is 45 of Unsplash's 50. A separate change to the PC version raises that limit to 50. The cloud design also uses 50.
 2. It looks up the details of every pending photo, oldest first.
 3. When no photo is pending, it searches the next page of the first city in `pull_order` that still needs photos. It skips cities that are `paused` or `exhausted`.
 4. `src/triplog/validate.py` assigns each photo to a city by its coordinates. `src/triplog/spots.py` groups locations within 50 m. Both run after each detail lookup and again at the end of the run.
@@ -54,7 +56,7 @@ A normal hour looks like this. The minutes are a starting plan, not measurements
 | Minute | Step |
 | --- | --- |
 | 0 | EventBridge Scheduler starts `triplog-pull`. |
-| 0 to 10 | Lambda makes up to 45 requests and writes each response to S3. |
+| 0 to 10 | Lambda makes up to 50 requests and writes each response to S3. |
 | 15 | The Databricks job loads new files, runs dbt, and writes the map files to `handoff/`. |
 | About 25 | `triplog-publish` checks the files and copies them to the site bucket. |
 | About 30 | Visitors get the new map data. |
@@ -74,13 +76,13 @@ Both buckets block public access. Visitors reach the site only through CloudFron
 
 ## 1. Components and costs
 
-The estimates assume 730 hourly runs a month, all at the full 45 requests. That is the most expensive case. When every active city is finished, the pull makes no Unsplash request and most of the S3 cost stops.
+The estimates assume 730 hourly runs a month, all at the full 50 requests. That is the most expensive case. When every active city is finished, the pull makes no Unsplash request and most of the S3 cost stops.
 
 | Component | What it does | Free limit | Estimated use | Estimated cost a month |
 | --- | --- | --- | --- | --- |
 | [EventBridge Scheduler](https://aws.amazon.com/eventbridge/pricing/) | Starts the pull | 14,000,000 invocations a month | 730 | $0 |
 | [Lambda](https://aws.amazon.com/lambda/pricing/) | Pulls photos and publishes files | 1,000,000 requests and 400,000 GB-seconds a month | About 1,500 requests and 115,000 GB-seconds | $0 |
-| [S3](https://aws.amazon.com/s3/pricing/) | Stores raw data, state, and the site | None assumed after credits end | About 41,000 writes and 0.3 GB of new raw data | About $0.25 |
+| [S3](https://aws.amazon.com/s3/pricing/) | Stores raw data, state, and the site | None assumed after credits end | About 45,000 writes and 0.3 GB of new raw data | About $0.27 |
 | [CloudFront](https://aws.amazon.com/cloudfront/faqs/) | Serves the site over HTTPS | 1 TB out and 10,000,000 requests a month | Far below the limit | $0 |
 | [Parameter Store](https://aws.amazon.com/systems-manager/pricing/) | Holds the Unsplash key | Standard parameters have no charge | 1 or 2 parameters | $0 |
 | [CloudWatch](https://aws.amazon.com/cloudwatch/pricing/) | Logs and failure alarms | 5 GB of logs and 10 alarms a month | Far below the limit | $0 |
@@ -91,11 +93,12 @@ The estimates assume 730 hourly runs a month, all at the full 45 requests. That 
 
 **How the S3 estimate works.** The rates are for Ohio (`us-east-2`) from the [AWS price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-2/index.csv): $0.005 per 1,000 writes, $0.0004 per 1,000 reads, and $0.023 per GB a month.
 
-- Raw responses take 45 x 730, or 32,850 writes. That is about $0.16.
+- Raw responses take 50 x 730, or 36,500 writes. That is about $0.18.
 - State, handoff, and site files take about 8,000 writes. That is about $0.04.
 - Reads, file listings, and storage add about $0.03 to $0.05 at first. Storage grows by less than 1 cent a month.
+- The total is $0.18 + $0.04 + $0.03 to $0.05, or about $0.25 to $0.27. At the old limit of 45, raw responses took 32,850 writes, or about $0.16.
 
-This is above "a few cents" while the pull runs at full speed. It falls to a few cents after the active cities finish. One file per run would cut the writes to about 730, but a crash could then lose up to 45 paid-for requests. Keep one file per response.
+This is above "a few cents" while the pull runs at full speed. It falls to a few cents after the active cities finish. One file per run would cut the writes to about 730, but a crash could then lose up to 50 paid-for requests. Keep one file per response.
 
 ### The AWS account plan matters
 
@@ -253,7 +256,7 @@ Each piece of state has one writer.
 
 | State | Today | Cloud home | Only writer |
 | --- | --- | --- | --- |
-| Request ledger | `ops.api_requests` | `state/request_ledger.json` | `triplog-pull` |
+| Request ledger and last rate-limit header | `ops.api_requests` | `state/request_ledger.json` and `state/rate_limit.json` | `triplog-pull` |
 | Next page, city state, and pending lookups | `ops.city_pull_state`, `core.photos` | `state/pull_state.json` | `triplog-pull` |
 | Run lock | `<database>.pull.lock` | `state/run.lock` | `triplog-pull` |
 | Raw responses | `raw.api_responses` | `raw/` in S3, copied to a Delta table | `triplog-pull` |
@@ -269,17 +272,24 @@ Nominatim calls move to Lambda, because Databricks may not reach that site. The 
 
 ### The request budget
 
-Unsplash allows [50 requests an hour in demo mode](https://unsplash.com/documentation#rate-limiting). TripLog uses at most 45 in any rolling hour. There is no required gap between requests.
+Unsplash allows [50 requests an hour in demo mode](https://unsplash.com/documentation#rate-limiting). The cloud pull uses all 50. The PC uses 45 today, and a separate change to the PC version raises it to 50. There is no required gap between requests.
 
-1. Before the first request, the run reserves its free slots in `request_ledger.json`.
-2. The write uses an [S3 conditional write](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). If another run changed the file first, S3 refuses the write, and the run reads the file again.
-3. The run makes its requests, then replaces the reservation with the real request times.
-4. If the run crashes, the unused slots still count as spent until they are an hour old. The mistake is always on the safe side.
-5. The run also stops when `X-Ratelimit-Remaining` reaches 0, or on a 403 or 429 response. It never repeats a failed request in the same run.
+The same Unsplash page says that every response carries the current rate-limit status in two headers, `X-Ratelimit-Limit` and `X-Ratelimit-Remaining`. The run bases its budget on `X-Ratelimit-Remaining`, because that header counts every request made with the key. The S3 ledger is the fallback.
 
-An hourly schedule has one timing problem. If a run starts a few seconds early, the last run's requests still count. The run then waits for slots to free up, for at most 10 minutes. With no wait, it could skip most of the hour.
+1. Before its first request, the run reads `state/rate_limit.json`, which holds the last `X-Ratelimit-Remaining` value and the time that it was seen. It can make at most that many requests. If the file is missing, older than an hour, or was saved after a response with no header, the run uses the ledger instead.
+2. The ledger counts the requests in the last rolling hour. The fallback budget is 50 minus that count, capped at 50. The reservation below is part of the ledger count.
+3. The run reserves its budget in `request_ledger.json` with an [S3 conditional write](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). If another run changed the file first, S3 refuses the write, and the run reads the file again.
+4. After every response, the run saves the header value and checks two limits. It stops when the header reaches 0. It also stops when it has made as many requests as its starting budget allowed. The second limit matters if the hourly window resets during the run, because the header can then jump back up.
+5. The run also stops on a 403 or 429 response. It never repeats a failed request in the same run.
+6. If a response has no rate-limit header, the run switches to the ledger for the rest of the run.
+7. At the end, the run replaces the reservation with the real request times and saves the last header value.
+8. If the run crashes, the unused reserved slots still count as spent until they are an hour old. The mistake is always on the safe side.
 
-After cutover, no other process may use the same Unsplash key. The ledger cannot see requests that it did not make.
+An hourly schedule has one timing problem. If a run starts a few seconds early, the last run's requests may still count, and the header then shows few requests left. The run then waits for the window to reset, for at most 10 minutes. With no wait, it could skip most of the hour.
+
+After cutover, no other process may use the same Unsplash key. The header shows requests made by another process, but it does not stop two processes from spending the same requests at the same moment.
+
+**What 50 changes.** The pull makes 50 / 45 = 1.11 times as many requests an hour, so a backlog finishes in 45 / 50 = 90% of the time. A city that needs 1,000 requests takes 1,000 / 45 = 22.2 hours at 45, and 1,000 / 50 = 20 hours at 50. One hour of full budget grows from 45 to 50 requests, a gain of 5.
 
 ### Why a retry is safe
 
@@ -317,7 +327,7 @@ Do not rely on that setting alone. The `state/run.lock` file and the conditional
 
 Naha's first pages were good. Pages 1 and 2 had 28 usable photos each, and page 3 had 11. Pages 5 to 26 had about 2 usable photos in about 660 results. Unsplash's loose search returned photos from India, Nepal, and Pakistan.
 
-Each page costs 1 search and up to 30 detail lookups. Those 22 pages used up to 682 requests, or about 15 hours of budget. The current code leaves a city only when it reaches 100 photos or when the search runs out of pages. Naha met neither condition.
+Each page costs 1 search and up to 30 detail lookups. Those 22 pages used up to 682 requests. That is 682 / 45 = 15.2 hours of budget at 45 an hour, or 682 / 50 = 13.6 hours at 50. The current code leaves a city only when it reaches 100 photos or when the search runs out of pages. Naha met neither condition.
 
 ### The rule
 
@@ -341,15 +351,15 @@ This table shows the chance of an empty streak at different success rates. It is
 | 1% | 74% | 55% | 40% |
 | 0.3%, Naha's late pages | 91% | 83% | 76% |
 
-At 3 pages, a city that still yields 5% has only about a 1% chance of a false stop at any given point. With 2 pages, that chance is almost 5 times higher. A limit of 5 pages would cost up to 62 more requests per weak city, which is more than an hour of budget.
+At 3 pages, a city that still yields 5% has only about a 1% chance of a false stop at any given point. With 2 pages, that chance is almost 5 times higher. A limit of 5 pages would cost up to 62 more requests per weak city, which is more than an hour of budget at 45 or at 50.
 
-For Naha, the rule would have stopped at page 7 if pages 5 to 7 were empty. That costs 93 requests and saves about 589, or 13 hours. If the 2 good photos fell in the worst places, it would have stopped by page 13.
+For Naha, the rule would have stopped at page 7 if pages 5 to 7 were empty. That costs 93 requests and saves about 589. The saving is 589 / 45 = 13.1 hours at 45 an hour, or 589 / 50 = 11.8 hours at 50. If the 2 good photos fell in the worst places, it would have stopped by page 13.
 
 ### Where the check runs
 
 The check runs in `triplog-pull`, just before it chooses the next search page. dbt's `page_yield` model counts the usable photos on each page and sends the counts in `city_feedback.json`. The pull may fetch at most one page beyond the last judged page. The feedback delay can therefore waste one more page.
 
-The same rule fits today's code. It would go in `_work` in `src/triplog/hourly.py`, before the `/search/photos` request. That fix does not need the cloud and would free Naha's budget now.
+The same rule fits today's code. It would go in `_work` in `src/triplog/hourly.py`, before the `/search/photos` request. Logan approved this on 2026-12-23. The rule goes into the PC version now, as a separate change, so that Naha is marked `exhausted` and the next waiting city starts. The cloud design keeps the same rule.
 
 ### Can the pull skip bad photos before the lookup?
 
@@ -487,11 +497,11 @@ Save each day's comparison as a small report. If a check fails for any other rea
 3. Run the replay and its checks one last time.
 4. Build `state/pull_state.json` from the final copy. Every paused city must stay paused.
 5. Run `triplog-pull` once by hand with a limit of 5 requests. Check the S3 files, the ledger, and the next page number.
-6. Turn on the hourly schedule with the limit at 45.
+6. Turn on the hourly schedule with the budget at 50.
 
 ### Phase 3: Watch for 7 days
 
-Keep the PC's database and its disabled task unchanged. Each day, check that no rolling hour has more than 45 requests, that every dbt test passes, and that the site's data is less than 3 hours old. Check that no photo from the final PC copy is missing in Databricks.
+Keep the PC's database and its disabled task unchanged. Each day, check that no rolling hour has more than 50 requests, that every dbt test passes, and that the site's data is less than 3 hours old. Check that no photo from the final PC copy is missing in Databricks.
 
 ### Phase 4: Retire the task
 
@@ -554,11 +564,63 @@ If a check fails, the site keeps the old files, and the alarm sends an email.
 
 - **Images.** The Unsplash guidelines require [hotlinking](https://help.unsplash.com/en/articles/2511271-guideline-hotlinking-images). The browser must load each image from the URL that the API returned. Do not copy photos into S3. This also keeps image traffic off CloudFront, and image loads do not count against the API limit.
 - **Credit.** Each photo needs [credit to the photographer and Unsplash](https://help.unsplash.com/en/articles/2511315-guideline-attribution), with links that carry `utm` parameters. `export_shaded_data.py` adds them now, and the `map_export` model must keep them.
-- **Automated use.** The [API guidelines](https://help.unsplash.com/en/articles/2511245-unsplash-api-guidelines) say that the API is for "non-automated, high-quality, and authentic experiences". The [detail page](https://help.unsplash.com/en/articles/2511256-guideline-high-quality-authentic-experiences) lists data mining as something to avoid. An hourly pull may conflict with that rule. Ask Unsplash before the site goes public.
+- **Automated use.** The [API guidelines](https://help.unsplash.com/en/articles/2511245-unsplash-api-guidelines) say that the API is for "non-automated, high-quality, and authentic experiences". The [detail page](https://help.unsplash.com/en/articles/2511256-guideline-high-quality-authentic-experiences) lists data mining as something to avoid. An hourly pull may conflict with that rule. Logan decided on 2026-12-23 not to ask Unsplash. The project is not fully automated, because the pull stops once the Japan cities are done.
 
 ### Site addresses
 
 The map is at `/index.html`, and the home page is at `/home/index.html`. CloudFront's [default root object](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) covers only the root address. A visit to `/home/` would fail unless a link uses the full file name or a small CloudFront Function adds it. The links in the repository already use the full name.
+
+### loganmann.com
+
+Logan chose loganmann.com for the site. The domain hosts his Adobe Portfolio site today. The switch replaces the Portfolio site at that address, so Logan decides whether the Portfolio moves to a subdomain, such as `portfolio.loganmann.com`.
+
+#### Certificate
+
+Request a public certificate from AWS Certificate Manager (ACM) in US East (N. Virginia), `us-east-1`. CloudFront accepts a certificate for an alternate domain name only from that region. See [requirements for SSL/TLS certificates with CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cnames-and-https-requirements.html).
+
+- Put `loganmann.com` and `www.loganmann.com` on one certificate.
+- Use [DNS validation](https://docs.aws.amazon.com/acm/latest/userguide/dns-validation.html). ACM gives one CNAME record for each name. Add those records wherever DNS for the domain is hosted today.
+- Leave the validation records in place. ACM then [renews the certificate automatically](https://docs.aws.amazon.com/acm/latest/userguide/acm-bestpractices.html).
+- A public ACM certificate has [no additional charge](https://aws.amazon.com/certificate-manager/pricing/).
+- If the domain has a CAA record, it must list an Amazon certificate authority, or ACM cannot issue the certificate. See [CAA records](https://docs.aws.amazon.com/acm/latest/userguide/setup-caa.html).
+
+The validation records do not change where visitors go, so the Portfolio site stays up while the certificate is issued.
+
+#### Alternate domain names
+
+Add `loganmann.com` and `www.loganmann.com` as [alternate domain names](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/CNAMEs.html) on the distribution, and attach the certificate. The certificate must cover each name. CloudFront serves the domain only after DNS points at the distribution, so this step does not affect the Portfolio site.
+
+#### The apex record
+
+The `www` name can be a CNAME record that points to the distribution's `*.cloudfront.net` name. The apex, `loganmann.com`, cannot. The DNS rules do not allow a CNAME record at the apex.
+
+| Option | How the apex points at CloudFront | Cost |
+| --- | --- | --- |
+| Move DNS to Route 53 | An [alias record](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resource-record-sets-choosing-alias-non-alias.html) at the apex | [$0.50 per hosted zone a month](https://aws.amazon.com/route53/pricing/). Alias queries to CloudFront have no charge. |
+| Keep DNS at the current provider | An ALIAS or ANAME record, or CNAME flattening, if the provider supports one | No Route 53 charge |
+
+The current DNS provider is not known yet. Open question 9 asks for it.
+
+A Route 53 move also moves every other record for the domain, such as mail records. Copy every existing record into the hosted zone before the name servers change. If the provider cannot point the apex at CloudFront, the site can still use `www.loganmann.com` only, and the bare address would not reach it.
+
+Route 53 adds $0.50 a month. With Route 53, the monthly total is $0.27 + $0.50, or about $0.77, while the pull runs at full speed.
+
+#### Cutover steps
+
+Start only when the new site works on the CloudFront address and Logan approves the switch.
+
+1. Write down every current record for `loganmann.com` and `www.loganmann.com`, with its type, value, and TTL. This list is the rollback.
+2. Request the certificate and add the validation records. Wait until ACM shows the certificate as issued.
+3. Add the alternate domain names and the certificate to the distribution.
+4. If the Portfolio moves to a subdomain, set up that subdomain and check it first.
+5. Lower the TTL of the apex and `www` records to 300 seconds. Then wait for the old TTL to pass, so that cached answers expire. A lower TTL shortens how long a resolver keeps the old answer, so a rollback takes effect sooner. Route 53 recommends a TTL between 60 and 900 seconds before a DNS move. See [making Route 53 the DNS service for a domain that's in use](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/migrate-dns-domain-in-use.html).
+6. Point `www` at the distribution with a CNAME record. Point the apex with the alias record, or with the provider's ALIAS, ANAME, or flattening record.
+7. Open `https://loganmann.com` and `https://www.loganmann.com`. Check that the certificate is valid and that the map loads its data.
+8. After a few days with no problem, raise the TTL again.
+
+#### Rollback
+
+Restore the records from step 1. Visitors reach the Portfolio site again after the low TTL passes, within about 5 minutes at a 300-second TTL. Leave the certificate and the alternate domain names in place. They do not change where DNS points.
 
 ## Build order
 
@@ -566,25 +628,29 @@ Each step should be its own pull request, except step 2, which is a test.
 
 1. Close the three gaps: the photo tags, the boundary file builder, and the city list.
 2. Run the Databricks tests for S3, geometry, and job quota. Record the results in this document.
-3. Add the stop rule to `hourly.py` on the PC.
+3. Add the stop rule and the 50-request budget to `hourly.py` on the PC. This is a separate change, and Logan approved the stop rule.
 4. Move the validation, spot, and render logic into dbt, and test it on DuckDB.
 5. Add the Databricks target and the replay checks.
 6. Build the two Lambda functions, the buckets, the roles, and the budget alert.
 7. Put the site behind CloudFront with a manual data file.
 8. Run the cutover.
+9. Point loganmann.com at CloudFront, as the loganmann.com part of section 8 describes.
 
 ## 9. Open questions for Logan
 
+Logan answered some of these questions on 2026-12-23.
+
 1. **AWS plan.** Is it fine to upgrade to the Paid plan before launch? The Free plan closes the account after 6 months or when the credits run out.
-2. **S3 cost.** Is about $0.25 a month acceptable while the pull runs at full speed? It should fall to a few cents when the active cities finish.
-3. **Unsplash approval.** Will you ask Unsplash whether an hourly pull for a public map is allowed? You can ask about [production access](https://unsplash.com/documentation#rate-limiting) in the same message. It raises the limit from 50 to 1,000 requests an hour.
-4. **Naha now.** Should the 3-page rule go into the PC version first? This design recommends it, because the fix is small and Naha is using the budget today.
-5. **Fewer than 100 photos.** Is it fine for a city like Naha to stay below 100?
-6. **Better search words.** May a stalled city get a second search, such as "Naha Okinawa" or "那覇"? Decision 5 says that each city is searched by its own name, so this needs a new decision.
-7. **Paused cities.** Your own script starts the paused cities today. In the cloud, should the next city start by itself when the current one finishes, or do you want to start each one?
-8. **Add-city command.** You put off a one-line command to add a city until you could talk it through with your database specialist. Should this project include it? See the outline below.
-9. **Update speed.** If hourly Databricks runs go over the free quota, is a map update every 3 hours acceptable?
-10. **Site address.** Do you want your own domain, or is the free CloudFront address enough? Should the root address open the map or the home page?
+2. **S3 cost.** Is about $0.27 a month acceptable while the pull runs at full speed? It should fall to a few cents when the active cities finish. Route 53 would add $0.50 a month if DNS moves there.
+3. **Naha now.** Answered on 2026-12-23. Yes, the 3-page rule goes into the PC version now, as a separate change.
+4. **Fewer than 100 photos.** Is it fine for a city like Naha to stay below 100?
+5. **Better search words.** May a stalled city get a second search, such as "Naha Okinawa" or "那覇"? Decision 5 says that each city is searched by its own name, so this needs a new decision.
+6. **Paused cities.** Your own script starts the paused cities today. In the cloud, should the next city start by itself when the current one finishes, or do you want to start each one?
+7. **Add-city command.** You put off a one-line command to add a city until you could talk it through with your database specialist. Should this project include it? See the outline below.
+8. **Update speed.** If hourly Databricks runs go over the free quota, is a map update every 3 hours acceptable?
+9. **DNS provider.** Which company hosts DNS for loganmann.com, and does it support an ALIAS or ANAME record, or CNAME flattening, at the apex? If it does, DNS can stay there. If it does not, DNS moves to Route 53 for $0.50 a month.
+10. **Adobe Portfolio.** Should the Portfolio site move to a subdomain, such as `portfolio.loganmann.com`, before loganmann.com points at the new site?
+11. **Root page.** Should loganmann.com open the map or the home page?
 
 ### Outline of the add-city command
 
