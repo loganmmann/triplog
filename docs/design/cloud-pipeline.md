@@ -1,6 +1,6 @@
 # Cloud pipeline design
 
-Status: proposed, not built. Prices and limits were checked on 2026-12-23. The pipeline itself is not built yet. A test on 2026-12-23 set up a private S3 bucket, a $1 budget alert, and read-only Databricks access to the bucket.
+Status: proposed, not built. Prices and limits were checked on 2026-12-23. The pipeline itself is not built yet. A test on 2026-12-23 set up a private S3 bucket, a $1 budget alert, and read-only Databricks access to the bucket. Checks on 2026-12-24 confirmed writes to `handoff/`, access from a scheduled job, and `GEOMETRY` support.
 
 TripLog runs on one Windows PC today. This design moves the hourly pull to AWS, moves the data models to Databricks, and puts the map on a public site that updates every hour.
 
@@ -117,7 +117,7 @@ The [limitations page](https://docs.databricks.com/aws/en/getting-started/free-e
 
 - Compute is serverless only, with one `2X-Small` SQL warehouse and at most 5 job tasks at the same time.
 - If the account goes over its quota, compute stops for the rest of the day. In extreme cases, it stops for the rest of the month. The data stays.
-- The page does not publish the quota as a number. Nobody can confirm from the docs that 24 job runs a day fit.
+- The page does not publish the quota as a number. Nobody can confirm from the docs that 24 job runs a day fit. The checks on 2026-12-24 did not settle this either, so it is still unconfirmed.
 - There is no support or service-level agreement, and commercial use is not allowed.
 - Databricks may delete an account that is inactive for a long time.
 
@@ -151,14 +151,16 @@ Two points matter for the build:
 - When you create the role, wait about 20 to 30 seconds after the role exists before you add the self-assume principal. Adding it in the same step as the role was rejected with "Invalid principal".
 - The external location had Databricks-managed file events turned on. AWS showed no SQS queue and no bucket notifications.
 
-### What the test did not cover
+### What the later checks covered
 
-The test checked reads only. These checks are still open:
+The read test on 2026-12-23 left four checks open. Checks on 2026-12-24 ran in the standalone AWS account in `us-east-2` and in Databricks Free Edition. Three of those checks passed, and one is still open.
 
-- A write to `handoff/`. The design gives Databricks write access there, so test a write through an external volume before the build depends on it.
-- A read or write from a scheduled job, rather than from SQL or a notebook.
-- Whether Free Edition supports `GEOMETRY` columns. Section 3 covers this.
-- Whether Free Edition can reach the private GitHub repository. Section 3 covers this too.
+- **A write to `handoff/` passed.** A new IAM role allows `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` only on `handoff/*`. The role allows `s3:ListBucket` only when the prefix is `handoff`. Databricks connected to the role through a read-write storage credential, a read-write external location on `s3://<bucket>/handoff`, and an external volume on that location. The credential passed READ, LIST, WRITE, and DELETE validation. A SQL statement on the serverless warehouse wrote a small Delta table under `handoff/` and read it back. A write to `test/` was refused with "PERMISSION_DENIED: User cannot write to a read-only external location". That refusal comes from the read-only test location. An IAM policy simulation showed that the new role is denied outside `handoff/`. The earlier read-only role, credential, and location were not changed.
+- **A scheduled job passed.** A serverless notebook job read `test/`, wrote a JSON file to `handoff/`, and read it back. Its write to `test/` was refused. Both a run started by hand and a run started by the job's schedule succeeded. The schedule was paused afterwards. The job runs as the workspace user who owns it, not as a service principal. Scheduled runs therefore use that user's Unity Catalog permissions.
+- **`GEOMETRY` passed** on the serverless SQL warehouse (DBSQL 2026.49) and on serverless job compute (runtime 19.x). Section 3 lists what worked.
+- **GitHub access is still open.** Whether Free Edition can reach the public GitHub repository was not tested. Section 3 covers this too.
+
+Step 2 also checked the job quota. The "Databricks Free Edition limits" part of section 1 has that result. The daily quota number is still open.
 
 ### If direct access breaks
 
@@ -217,9 +219,11 @@ Three models, `stg_unsplash_photos`, `photos_with_location`, and `photos_classif
 
 ### Geometry
 
-Databricks has the spatial functions that TripLog needs, and `GEOMETRY` support is [generally available](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-st-geospatial-functions-alpha). The [`GEOMETRY` type](https://docs.databricks.com/aws/en/sql/language-manual/data-types/geometry-type) works in Databricks SQL and in Databricks Runtime 17.1 or later. The Free Edition page does not list it as unsupported. Confirm it with one query before the build.
+Databricks has the spatial functions that TripLog needs, and `GEOMETRY` support is [generally available](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-st-geospatial-functions-alpha). The [`GEOMETRY` type](https://docs.databricks.com/aws/en/sql/language-manual/data-types/geometry-type) works in Databricks SQL and in Databricks Runtime 17.1 or later. The Free Edition page does not list it as unsupported. A check on 2026-12-24 confirmed it on the serverless SQL warehouse (DBSQL 2026.49) and on serverless job compute (runtime 19.x).
 
 - Store boundaries as `GEOMETRY(4326)`. A `GEOMETRY(ANY)` column cannot be saved in a table.
+- The 2026-12-24 check ran these on both compute types: `ST_GeomFromText`, `ST_GeomFromGeoJSON`, `ST_Contains`, `ST_Intersects`, `ST_Covers`, `ST_DistanceSphere`, a WKB round trip, and `GEOGRAPHY`. The check also created, wrote, and read a Delta table with a `GEOMETRY(4326)` column on both.
+- Pass SRID 4326 explicitly. `ST_GeomFromText` without it returns `geometry(0)`.
 - Move them as WKB, a standard binary format. DuckDB writes it with `ST_AsWKB`, and Databricks reads it with [`st_geomfromwkb`](https://docs.databricks.com/aws/en/sql/language-manual/functions/st_geomfromwkb).
 - Keep the city check as `st_covers(boundary, st_point(longitude, latitude, 4326))`. Longitude goes first, as it does today.
 - Do not use H3. H3 divides the map into hexagons, so points near a city edge could land in the wrong city. TripLog has 14 boundaries and does not need that speed.
@@ -244,7 +248,7 @@ Keep DuckDB as the `dev` target in `dbt/profiles.yml`, and add a `prod` target f
 
 There are two limits. The `dev` target should use a small test database, never the live file. A pass on DuckDB does not prove a pass on Databricks, so run `dbt build` against a `dev` catalog schema before each release.
 
-In production, the job's [dbt task](https://docs.databricks.com/aws/en/jobs/dbt) runs the SQL on the one SQL warehouse. Databricks gives the task its own access token. The task can take the dbt project from Git or from a workspace folder. Before the build, check that Free Edition can reach the private GitHub repository. If it cannot, copy the project to a workspace folder on each release.
+In production, the job's [dbt task](https://docs.databricks.com/aws/en/jobs/dbt) runs the SQL on the one SQL warehouse. Databricks gives the task its own access token. The task can take the dbt project from Git or from a workspace folder. Before the build, check that Free Edition can reach the public GitHub repository. If it cannot, copy the project to a workspace folder on each release.
 
 ## 4. State, duplicates, and the request budget
 
@@ -625,7 +629,7 @@ Restore the records from step 1. Visitors reach the Portfolio site again after t
 Each step should be its own pull request, except step 2, which is a set of checks.
 
 1. Close the three gaps: the photo tags, the boundary file builder, and the city list. This step is done.
-2. Run the remaining Databricks checks: writing to `handoff/`, access from a scheduled job, geometry, and job quota. The S3 read test passed on 2026-12-23. Record the results in this document.
+2. Run the remaining Databricks checks: writing to `handoff/`, access from a scheduled job, geometry, and job quota. The checks ran on 2026-12-24. The write to `handoff/`, the scheduled job, and geometry passed. The quota check confirmed at most 5 job tasks at the same time and one `2X-Small` SQL warehouse. The daily quota has no published number, so whether 24 hourly runs fit is still unconfirmed. Sections 1, 2, and 3 record the results. Whether Free Edition can reach the public GitHub repository is also still untested.
 3. Add the stop rule and the 50-request budget to `hourly.py` on the PC. This is a separate change, and Logan approved the stop rule.
 4. Move the validation, spot, and render logic into dbt, and test it on DuckDB.
 5. Add the Databricks target and the replay checks.
