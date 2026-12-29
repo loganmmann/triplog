@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: unsplash_photos
+        description: >
+          One row per photo from the last loaded search response, with the location from
+          its saved detail response. `triplog load` replaces it.
+        columns:
+          - name: description
+            description: The photographer's text from the search response. It can name a place.
+          - name: alt_description
+            description: Unsplash's text for the image, from the search response. It can name a place.
+          - name: detail_file
+            description: The saved detail response that the location came from. Null means no lookup was saved.

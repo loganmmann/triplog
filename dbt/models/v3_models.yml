@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: stg_api_responses
+    description: Every stored API response (append-only).
+    columns:
+      - name: response_id
+        data_tests: [unique, not_null]
+
+  - name: core_photos
+    description: Every photo with its validation result, city and location.
+    columns:
+      - name: photo_id
+        data_tests: [unique, not_null]
+      - name: validation_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [pending, usable, rejected, needs_review]
+
+  - name: map_photos
+    description: Rendered photos only, never SAMPLE photos.
+    columns:
+      - name: photo_id
+        data_tests: [unique, not_null]
+
+  - name: city_progress
+    columns:
+      - name: city_id
+        data_tests: [unique, not_null]

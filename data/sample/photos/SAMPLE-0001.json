@@ -1,0 +1,60 @@
+{
+  "_sample_notice": "SAMPLE DATA. Every photo, person, place and URL here is fictional. This file did not come from Unsplash.",
+  "id": "SAMPLE-0001",
+  "created_at": "2024-01-01T00:00:00Z",
+  "updated_at": "2024-01-02T00:00:00Z",
+  "width": 6000,
+  "height": 4000,
+  "color": "#808080",
+  "likes": 0,
+  "description": "SAMPLE: Fictional temple gate at dawn",
+  "alt_description": null,
+  "urls": {
+    "raw": "https://images.example.com/SAMPLE-0001",
+    "full": "https://images.example.com/SAMPLE-0001?q=85",
+    "regular": "https://images.example.com/SAMPLE-0001?w=1080",
+    "small": "https://images.example.com/SAMPLE-0001?w=400",
+    "thumb": "https://images.example.com/SAMPLE-0001?w=200"
+  },
+  "links": {
+    "self": "https://api.example.com/photos/SAMPLE-0001",
+    "html": "https://example.com/photos/SAMPLE-0001",
+    "download": "https://example.com/photos/SAMPLE-0001/download"
+  },
+  "user": {
+    "id": "SAMPLE-USER-0001",
+    "username": "sample_photographer_1",
+    "name": "Sample Photographer 1",
+    "location": "Fictional Town",
+    "links": {
+      "self": "https://api.example.com/users/sample_photographer_1",
+      "html": "https://example.com/@sample_photographer_1"
+    }
+  },
+  "exif": {
+    "make": null,
+    "model": null,
+    "name": null,
+    "exposure_time": null,
+    "aperture": null,
+    "focal_length": null,
+    "iso": null
+  },
+  "location": {
+    "name": "Example Detail Temple, Kyoto, Japan",
+    "city": "Kyoto",
+    "country": "Japan",
+    "position": {
+      "latitude": 35.01,
+      "longitude": 135.76
+    }
+  },
+  "meta": {
+    "index": true
+  },
+  "public_domain": false,
+  "tags": [],
+  "views": 0,
+  "downloads": 0,
+  "topics": []
+}
